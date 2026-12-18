@@ -110,7 +110,7 @@
 			>
 				<svg><use href="#i-locate"></use></svg><span>{app.state.ui.followLabel}</span>
 			</button>
-			<button class="btn btn--dark" type="button" onclick={() => app.toggleWalk()}>
+			<button class="btn btn--primary" type="button" onclick={() => app.toggleWalk()}>
 				<svg><use href={app.state.ui.walkButtonIcon}></use></svg><span
 					>{app.state.ui.walkButtonLabel}</span
 				>

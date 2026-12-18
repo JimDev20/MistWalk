@@ -10,7 +10,7 @@
 	<div class="onboarding-inner">
 		<div class="onboarding-copy">
 			<span class="onboarding-kicker">A quiet map for the places you walk.</span>
-			<h1>The world<br />is in mist.</h1>
+			<h1>The world<br />is in <em>mist.</em></h1>
 			<p class="onboarding-lede">
 				Walk the real world. Every <strong>12-metre tile</strong> you cross lifts the fog. It stays clear
 				for good.

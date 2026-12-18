@@ -2458,9 +2458,15 @@ class MistWalk {
 		this.state.settings.lastProfile = 'demo';
 		saveSettings(this.state.settings);
 		this.hideOnboarding();
-		if (this.state.profile !== 'demo') await this.switchProfile('demo');
-		else this.enterDemo();
-		setTimeout(() => this.toast('Simulator ready. Tap the map to walk there.', 'info', 4600), 700);
+		if (this.state.profile !== 'demo') {
+			await this.switchProfile('demo');
+		} else {
+			this.enterDemo();
+			setTimeout(
+				() => this.toast('Simulator ready. Tap the map to walk there.', 'info', 4600),
+				700
+			);
+		}
 	}
 
 	retryGps() {

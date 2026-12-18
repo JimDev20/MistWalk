@@ -5567,3 +5567,474 @@ textarea {
 		margin: 0 auto;
 	}
 }
+
+/* ==========================================================================
+   UI polish pass — flat surfaces, clear signal, calmer controls
+   ========================================================================== */
+
+:root {
+	--muted-2: #8a8a8a;
+}
+
+/* Brand and topbar command dock */
+.brand-name {
+	font-weight: 700;
+	letter-spacing: -0.015em;
+	transition: color 0.2s ease;
+}
+.brand-mark {
+	border-color: var(--accent);
+	background: var(--accent);
+	color: #061014;
+	transition:
+		background 0.2s ease,
+		border-color 0.2s ease;
+}
+.brand:hover .brand-mark {
+	border-color: #c5f8fd;
+	background: #c5f8fd;
+}
+.brand:hover .brand-name {
+	color: #ffffff;
+}
+.topbar-actions {
+	gap: 2px;
+	padding: 4px;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	background: var(--panel);
+}
+.topbar-actions .icon-btn {
+	width: 38px;
+	height: 38px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--muted);
+}
+.topbar-actions .icon-btn:hover {
+	background: #1d1d1d;
+	color: var(--ink);
+}
+.topbar-actions .icon-btn:active {
+	background: #242424;
+}
+
+.status-pill {
+	height: 32px;
+	padding: 0 12px;
+	gap: 7px;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+	background: var(--panel);
+}
+.status-pill .status-dot {
+	width: 6px;
+	height: 6px;
+	background: var(--muted);
+}
+.status-pill[data-state='live'] {
+	border-color: rgba(156, 236, 245, 0.4);
+}
+.status-pill[data-state='demo'],
+.status-pill[data-state='locating'],
+.status-pill[data-state='vehicle'],
+.status-pill[data-state='weak'] {
+	border-color: rgba(240, 199, 94, 0.38);
+}
+.status-pill[data-state='error'] {
+	border-color: rgba(255, 123, 123, 0.4);
+}
+.status-label {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0;
+}
+.status-detail {
+	padding-left: 8px;
+	border-left: 1px solid var(--line);
+	color: var(--muted);
+	font-size: 10px;
+	letter-spacing: 0;
+}
+
+/* Hud heading, level chip and progress */
+.hud::before {
+	content: '';
+	display: block;
+	position: absolute;
+	top: 0;
+	left: 20px;
+	width: 34px;
+	height: 3px;
+	border-radius: 0 0 3px 3px;
+	background: var(--accent);
+	pointer-events: none;
+}
+.hud-head h2 {
+	font-weight: 650;
+	letter-spacing: -0.03em;
+}
+.hud-badge {
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+}
+.level-number {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 24px;
+	padding: 0 8px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: #161616;
+	color: var(--accent);
+	font-family: var(--body);
+	font-size: 10px;
+	font-weight: 600;
+	line-height: 1;
+	letter-spacing: 0.06em;
+	-webkit-text-stroke: 0;
+}
+.level-number::before {
+	content: 'LV';
+	color: var(--muted-2);
+	font-size: 9px;
+	font-weight: 500;
+	letter-spacing: 0.08em;
+}
+.level-track {
+	height: 6px;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+	background: #191919;
+	overflow: hidden;
+}
+.stat {
+	background: #0d0d0d;
+}
+.stat strong {
+	font-weight: 600;
+	letter-spacing: -0.03em;
+	font-variant-numeric: tabular-nums;
+}
+.stat--wide strong {
+	color: var(--accent);
+}
+.hud-grip:hover .hud-grip-action {
+	color: var(--accent);
+}
+
+@media (min-width: 821px) {
+	.hud-head h2 {
+		font-size: 30px;
+	}
+}
+
+/* Buttons */
+.btn--primary {
+	border-color: var(--accent);
+	background: var(--accent);
+	color: #061014;
+	font-weight: 600;
+}
+.btn--primary:hover {
+	border-color: #c5f8fd;
+	background: #c5f8fd;
+	color: #061014;
+}
+.btn--primary:active {
+	border-color: #8fe3eb;
+	background: #8fe3eb;
+}
+.btn.is-active {
+	border-color: var(--accent);
+	background: #112a2d;
+	color: var(--accent);
+}
+.onboarding-actions .btn {
+	font-weight: 600;
+}
+
+/* Map readouts and controls */
+.position-coords {
+	color: var(--ink);
+	font-size: 13px;
+	font-weight: 500;
+	letter-spacing: 0.005em;
+}
+.position-provider {
+	display: none;
+}
+.position-google {
+	border-bottom: 1px solid rgba(156, 236, 245, 0.3);
+	color: var(--accent);
+	text-decoration: none;
+	text-underline-offset: 3px;
+}
+.position-google:hover {
+	border-color: var(--accent);
+	color: #c5f8fd;
+	text-decoration: none;
+}
+.control-stack {
+	border-radius: 11px;
+	overflow: hidden;
+}
+.map-btn {
+	color: var(--muted);
+}
+.map-btn:hover {
+	background: #1c1c1c;
+	color: var(--ink);
+}
+.map-btn--accent {
+	background: #112528;
+	color: var(--accent);
+}
+.map-btn--accent:hover {
+	background: #173338;
+	color: var(--accent);
+}
+
+/* Simulator bar */
+.sim-panel {
+	gap: 10px;
+	padding: 9px 10px 9px 14px;
+	border-color: var(--line-strong);
+	border-radius: 12px;
+	background: var(--panel);
+}
+.sim-copy {
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 3px;
+	margin-right: 2px;
+	min-width: 0;
+}
+.sim-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-family: var(--body);
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+.sim-badge i {
+	width: 6px;
+	height: 6px;
+	flex: 0 0 auto;
+	border-radius: 50%;
+	background: var(--amber);
+}
+#sim-hint {
+	font-size: 12px;
+	line-height: 1.35;
+}
+.sim-tools {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex: 0 0 auto;
+}
+.sim-speed,
+.sim-btn {
+	height: 34px;
+	padding: 0 11px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	background: #191919;
+	color: var(--ink-2);
+	font-family: var(--body);
+	font-size: 12px;
+	font-weight: 500;
+	letter-spacing: 0;
+	transition:
+		background 0.18s ease,
+		border-color 0.18s ease,
+		color 0.18s ease;
+}
+.sim-speed {
+	min-width: 40px;
+	border-color: #41361f;
+	background: #1c1810;
+	color: var(--amber);
+	font-variant-numeric: tabular-nums;
+}
+.sim-btn:hover {
+	border-color: var(--line-strong);
+	background: #222222;
+	color: var(--ink);
+}
+.sim-speed:hover {
+	border-color: #5a4925;
+	background: #292115;
+}
+.sim-btn--stop:hover {
+	border-color: #4a2b2e;
+	background: #2b1a1b;
+	color: #ffc7ca;
+}
+.sim-exit {
+	width: 34px;
+	height: 34px;
+	border-radius: 7px;
+	color: var(--muted);
+	transition:
+		background 0.18s ease,
+		color 0.18s ease;
+}
+.sim-exit:hover {
+	background: #28191b;
+	color: var(--danger);
+}
+
+/* Toasts */
+.toast-stack {
+	gap: 6px;
+}
+.toast {
+	gap: 8px;
+	padding: 9px 12px;
+	border-radius: 8px;
+	background: #141414;
+	font-size: 12px;
+	line-height: 1.4;
+}
+
+/* Onboarding */
+.onboarding-kicker {
+	display: inline-flex;
+	align-items: center;
+	gap: 9px;
+}
+.onboarding-kicker::before {
+	content: '';
+	width: 18px;
+	height: 2px;
+	border-radius: 2px;
+	background: var(--accent);
+}
+.onboarding h1 em {
+	color: var(--accent);
+}
+.onboarding-lede strong {
+	color: var(--accent);
+	font-weight: 600;
+}
+.feature-row span {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	padding: 0.55em 0.85em;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+	background: #0d0d0d;
+	color: var(--muted);
+	font-size: 0.92em;
+	line-height: 1;
+	white-space: nowrap;
+}
+.feature-row span::before {
+	content: '';
+	width: 5px;
+	height: 5px;
+	flex: 0 0 auto;
+	border-radius: 50%;
+	background: var(--accent);
+}
+.micro-link {
+	color: var(--accent);
+	font-weight: 500;
+}
+
+/* Dialogs */
+.segmented button.is-active {
+	background: #1a2b2e;
+	color: var(--accent);
+}
+
+/* Boot */
+.boot-glyph {
+	border-color: var(--accent);
+	background: var(--accent);
+	color: #061014;
+}
+.boot-word {
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}
+.boot-sub {
+	font-size: 12px;
+}
+
+@media (max-width: 820px) {
+	.topbar-actions {
+		gap: 0;
+		padding: 3px;
+		border-radius: 11px;
+	}
+	.topbar-actions .icon-btn {
+		width: 44px;
+		height: 44px;
+		border-radius: 9px;
+	}
+	.sim-panel {
+		flex-direction: column;
+		flex-wrap: nowrap;
+		align-items: stretch;
+		justify-content: flex-start;
+		gap: 9px;
+		padding: 11px 11px 12px 13px;
+		border-radius: 12px;
+	}
+	.sim-copy {
+		flex: 0 0 auto;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 3px;
+		width: 100%;
+		margin: 0;
+	}
+	#sim-hint {
+		font-size: 12px;
+		white-space: normal;
+	}
+	.sim-tools {
+		width: 100%;
+		gap: 6px;
+	}
+	.sim-speed {
+		flex: 0 0 44px;
+		width: 44px;
+		min-width: 0;
+		height: 40px;
+		padding: 0;
+	}
+	.sim-btn {
+		flex: 0 0 68px;
+		height: 40px;
+		padding: 0 10px;
+		font-size: 12px;
+	}
+	.sim-exit {
+		flex: 0 0 40px;
+		width: 40px;
+		height: 40px;
+		margin-left: auto;
+	}
+	.sim-panel ~ .sample-banner {
+		top: calc(180px + var(--safe-top));
+	}
+}
+
+@media (min-width: 821px) and (max-width: 1180px) {
+	.sim-panel {
+		left: max(532px, 50%);
+	}
+	.toast-stack {
+		bottom: calc(118px + var(--safe-bottom));
+	}
+}
