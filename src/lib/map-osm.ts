@@ -219,14 +219,16 @@ export class OsmMap {
 	}
 
 	setBasemap(name: Basemap): void {
-		if (!BASEMAPS[name] || name === this.basemap) return;
+		if (this.destroyed || !BASEMAPS[name] || name === this.basemap) return;
 		this.basemap = name;
 		this.tileErrors = 0;
 		const old = this.tileLayer;
 		this.tileLayer = this.makeTileLayer(name);
 		this.tileLayer.addTo(this.map);
 		if (old) {
-			setTimeout(() => this.map.removeLayer(old), 250);
+			setTimeout(() => {
+				if (!this.destroyed) this.map.removeLayer(old);
+			}, 250);
 		}
 		this.tileLayer.on('tileerror', () => {
 			this.tileErrors = (this.tileErrors || 0) + 1;

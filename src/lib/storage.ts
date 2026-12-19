@@ -37,6 +37,44 @@ export const DEFAULT_SETTINGS = Object.freeze({
 	lastProfile: 'live'
 }) satisfies Settings;
 
+function asRecord(value: unknown): Record<string, unknown> {
+	return value && typeof value === 'object' && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: {};
+}
+
+function readBoolean(value: unknown, fallback: boolean): boolean {
+	return typeof value === 'boolean' ? value : fallback;
+}
+
+function readBasemap(value: unknown): Settings['basemap'] {
+	if (value === 'osmfr') return 'osmfr';
+	if (value === 'cyclosm') return 'cyclosm';
+	return 'osm';
+}
+
+export function normalizeSettings(raw: unknown): Settings {
+	const source = asRecord(raw);
+	const defaults = DEFAULT_SETTINGS;
+	return {
+		provider: source.provider === 'google' ? 'google' : 'osm',
+		basemap: readBasemap(source.basemap),
+		googleKey: typeof source.googleKey === 'string' ? source.googleKey.trim() : '',
+		units: source.units === 'imperial' ? 'imperial' : 'metric',
+		sound: readBoolean(source.sound, defaults.sound),
+		haptics: readBoolean(source.haptics, defaults.haptics),
+		wakeLock: readBoolean(source.wakeLock, defaults.wakeLock),
+		showGrid: readBoolean(source.showGrid, defaults.showGrid),
+		showFavorites: readBoolean(source.showFavorites, defaults.showFavorites),
+		theme: source.theme === 'paper' ? 'paper' : 'night',
+		highContrast: readBoolean(source.highContrast, defaults.highContrast),
+		reduceMotion: readBoolean(source.reduceMotion, defaults.reduceMotion),
+		autoTrack: readBoolean(source.autoTrack, defaults.autoTrack),
+		onboarded: readBoolean(source.onboarded, defaults.onboarded),
+		lastProfile: source.lastProfile === 'demo' ? 'demo' : 'live'
+	};
+}
+
 function safeParse(text: string | null): unknown {
 	if (!text) return null;
 	try {
@@ -152,34 +190,11 @@ async function idbDelete(key: string): Promise<void> {
 export function loadSettings(): Settings {
 	const raw = safeParse(lsGet(SETTINGS_KEY));
 	const meta = safeParse(lsGet(META_KEY));
-	const merged: Settings = {
-		...DEFAULT_SETTINGS,
-		...(raw && typeof raw === 'object' ? (raw as Partial<Settings>) : {}),
-		...(meta && typeof meta === 'object' ? (meta as Partial<Settings>) : {})
-	};
-	// Older builds used CARTO, which now requires a key. Keep the app fully free.
-	if (!['osm', 'osmfr', 'cyclosm'].includes(merged.basemap)) merged.basemap = 'osm';
-	return merged;
+	return normalizeSettings({ ...asRecord(raw), ...asRecord(meta) });
 }
 
 export function saveSettings(settings: Settings): Settings {
-	const safe: Settings = { ...DEFAULT_SETTINGS };
-	for (const key of Object.keys(DEFAULT_SETTINGS)) {
-		if (key in settings)
-			(safe as unknown as Record<string, unknown>)[key] = (
-				settings as unknown as Record<string, unknown>
-			)[key];
-	}
-	safe.provider = settings.provider === 'google' ? 'google' : 'osm';
-	safe.units = settings.units === 'imperial' ? 'imperial' : 'metric';
-	safe.lastProfile = settings.lastProfile === 'demo' ? 'demo' : 'live';
-	safe.basemap = ['osm', 'osmfr', 'cyclosm'].includes(settings.basemap)
-		? (settings.basemap as Settings['basemap'])
-		: 'osm';
-	safe.googleKey = typeof settings.googleKey === 'string' ? settings.googleKey.trim() : '';
-	safe.theme = settings.theme === 'paper' ? 'paper' : 'night';
-	safe.highContrast = Boolean(settings.highContrast);
-	safe.reduceMotion = Boolean(settings.reduceMotion);
+	const safe = normalizeSettings(settings);
 	lsSet(SETTINGS_KEY, JSON.stringify(safe));
 	return safe;
 }
@@ -273,7 +288,7 @@ export function exportBackup(live: Progress, demo: Progress, settings: Settings)
 		app: 'MistWalk',
 		format: 1,
 		exportedAt: new Date().toISOString(),
-		settings: { ...settings },
+		settings: normalizeSettings(settings),
 		profiles: {
 			live: migrateProgress(live),
 			demo: migrateProgress(demo)
@@ -295,7 +310,9 @@ export function importBackup(raw: unknown): ImportedBackup {
 		live,
 		demo,
 		settings:
-			record.settings && typeof record.settings === 'object' ? (record.settings as Settings) : null
+			record.settings && typeof record.settings === 'object' && !Array.isArray(record.settings)
+				? normalizeSettings(record.settings)
+				: null
 	};
 }
 

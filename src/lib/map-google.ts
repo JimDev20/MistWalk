@@ -69,6 +69,7 @@ export function loadGoogleMaps(
 		window.dispatchEvent(new CustomEvent('mistwalk:google-auth-failure'));
 	};
 
+	let loaderEntry: { key: string; promise: Promise<void> } | null = null;
 	const promise = new Promise<void>((resolve, reject) => {
 		const callbackName = `__mistwalkGoogleReady_${Date.now()}`;
 		let settled = false;
@@ -78,12 +79,15 @@ export function loadGoogleMaps(
 			delete callbacks[callbackName];
 			clearTimeout(timer);
 		};
+		const clearLoader = () => {
+			if (loader && loader === loaderEntry) loader = null;
+		};
 		const fail = (err: unknown) => {
 			if (settled) return;
 			settled = true;
 			cleanup();
 			script.remove();
-			loader = null;
+			clearLoader();
 			reject(err);
 		};
 		const timer = setTimeout(
@@ -95,8 +99,12 @@ export function loadGoogleMaps(
 			if (settled) return;
 			settled = true;
 			cleanup();
-			if (googleMapsAvailable()) resolve();
-			else reject(new Error('Google Maps loaded without a Map class.'));
+			if (googleMapsAvailable()) {
+				resolve();
+			} else {
+				clearLoader();
+				reject(new Error('Google Maps loaded without a Map class.'));
+			}
 		};
 
 		script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&callback=${callbackName}`;
@@ -111,7 +119,8 @@ export function loadGoogleMaps(
 		document.head.appendChild(script);
 	});
 
-	loader = { key, promise };
+	loaderEntry = { key, promise };
+	loader = loaderEntry;
 	return promise;
 }
 

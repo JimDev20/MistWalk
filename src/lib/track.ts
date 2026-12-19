@@ -18,30 +18,41 @@ function escapeXml(value: unknown): string {
 		.replace(/'/g, '&apos;');
 }
 
+function finiteNumber(value: unknown): number | null {
+	return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 function isoTime(value: unknown): string {
-	const date = new Date(Number(value));
+	const stamp = typeof value === 'number' ? value : Number(value);
+	if (!Number.isFinite(stamp) || stamp <= 0) return '';
+	const date = new Date(stamp);
 	return Number.isFinite(date.getTime()) ? date.toISOString() : '';
 }
 
 function cleanPath(path: unknown): PathPoint[] {
 	if (!Array.isArray(path)) return [];
-	return path
-		.filter(
-			(point) =>
-				Array.isArray(point) &&
-				Number.isFinite(Number(point[0])) &&
-				Number.isFinite(Number(point[1]))
-		)
-		.map((point): PathPoint => [Number(point[0]), Number(point[1]), Number(point[2]) || 0])
-		.slice(-MAX_SESSION_POINTS);
+	const points: PathPoint[] = [];
+	for (const point of path) {
+		if (!Array.isArray(point) || point.length < 2) continue;
+		const lat = finiteNumber(point[0]);
+		const lng = finiteNumber(point[1]);
+		if (lat === null || lng === null) continue;
+		if (lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+		const stamp = finiteNumber(point[2]);
+		points.push([lat, lng, stamp !== null && stamp > 0 ? stamp : 0]);
+	}
+	return points.slice(-MAX_SESSION_POINTS);
 }
 
 function tracksFor(progress: Progress): Track[] {
 	const tracks: Track[] = [];
-	if (progress?.path?.length >= 2) {
-		tracks.push({ name: 'Recent trail', path: cleanPath(progress.path) });
+	const recent = cleanPath(progress?.path);
+	if (recent.length >= 2) {
+		tracks.push({ name: 'Recent trail', path: recent });
 	}
-	for (const session of progress?.sessions || []) {
+	const sessions = Array.isArray(progress?.sessions) ? progress.sessions : [];
+	for (const session of sessions) {
+		if (!session || typeof session !== 'object') continue;
 		const path = cleanPath(session.path);
 		if (path.length < 2) continue;
 		tracks.push({
@@ -138,7 +149,11 @@ function parseGeoJson(raw: unknown): PathPoint[] {
 		if (!Array.isArray(coordinates)) return;
 		for (const pair of coordinates) {
 			if (!Array.isArray(pair) || pair.length < 2) continue;
-			rows.push([Number(pair[1]), Number(pair[0]), 0]);
+			const lng = finiteNumber(pair[0]);
+			const lat = finiteNumber(pair[1]);
+			if (lat === null || lng === null) continue;
+			if (lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+			rows.push([lat, lng, 0]);
 		}
 	};
 	const visit = (item: unknown) => {
@@ -170,22 +185,28 @@ function parseGeoJson(raw: unknown): PathPoint[] {
 
 function parseGpx(text: string): PathPoint[] {
 	const rows: PathPoint[] = [];
-	const pointPattern = /<(trkpt|rtept)\b([^>]*)>([\s\S]*?)<\/\1>/gi;
+	const pointPattern = /<(trkpt|rtept)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
 	let match: RegExpExecArray | null;
 	while ((match = pointPattern.exec(text))) {
 		const attrs = match[2];
-		const lat = Number(attrs.match(/\blat=["']([^"']+)["']/i)?.[1]);
-		const lng = Number(attrs.match(/\blon=["']([^"']+)["']/i)?.[1]);
+		const latText = attrs.match(/\blat\s*=\s*["']([^"']+)["']/i)?.[1];
+		const lngText = attrs.match(/\blon\s*=\s*["']([^"']+)["']/i)?.[1];
+		if (latText === undefined || lngText === undefined) continue;
+		const lat = Number(latText);
+		const lng = Number(lngText);
 		if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-		const timeText = match[3].match(/<time>([^<]+)<\/time>/i)?.[1];
-		const time = timeText ? Date.parse(timeText) : 0;
-		rows.push([lat, lng, Number.isFinite(time) ? time : 0]);
+		if (lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+		const timeText = (match[3] || '').match(/<time>([^<]+)<\/time>/i)?.[1];
+		const time = timeText ? Date.parse(timeText.trim()) : 0;
+		rows.push([lat, lng, Number.isFinite(time) && time > 0 ? time : 0]);
 	}
 	return rows;
 }
 
 export function parseTrackFile(text: unknown, filename = '') {
-	const source = String(text || '').trim();
+	const source = String(text || '')
+		.replace(/^\uFEFF/, '')
+		.trim();
 	if (!source) throw new Error('That track file is empty.');
 	const lower = filename.toLowerCase();
 	let points: PathPoint[];

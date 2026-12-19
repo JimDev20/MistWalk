@@ -113,6 +113,26 @@ function pad2(n: number) {
 	return String(n).padStart(2, '0');
 }
 
+function readViewNumber(value: unknown): number | null {
+	if (typeof value === 'number' && Number.isFinite(value)) return value;
+	if (typeof value === 'string' && value.trim() !== '') {
+		const parsed = Number(value);
+		return Number.isFinite(parsed) ? parsed : null;
+	}
+	return null;
+}
+
+function viewFromLast(last: unknown): { lat: number; lng: number; zoom: number } | null {
+	if (!last || typeof last !== 'object') return null;
+	const record = last as { lat?: unknown; lng?: unknown; zoom?: unknown };
+	const lat = readViewNumber(record.lat);
+	const lng = readViewNumber(record.lng);
+	if (lat === null || lng === null) return null;
+	if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+	const zoom = readViewNumber(record.zoom);
+	return { lat, lng, zoom: zoom !== null && zoom >= 1 && zoom <= 24 ? zoom : 16 };
+}
+
 function makeReadySignal() {
 	let resolve!: () => void;
 	const promise = new Promise<void>((res) => {
@@ -292,6 +312,8 @@ class MistWalk {
 	lastFastToast = 0;
 	lastSearchAt = 0;
 	searchAbort: AbortController | null = null;
+	permissionStatus: PermissionStatus | null = null;
+	permissionChangeHandler: (() => void) | null = null;
 	recent = new Map<string, number>();
 	pulses: Array<{ lat: number; lng: number; t: number }> = [];
 	hasCentered = false;
@@ -1040,11 +1062,7 @@ class MistWalk {
 	}
 
 	initialView() {
-		const last = this.state.progress?.last;
-		if (last && Number.isFinite(last.lat) && Number.isFinite(last.lng)) {
-			return { lat: last.lat, lng: last.lng, zoom: Number.isFinite(last.zoom) ? last.zoom : 16 };
-		}
-		return { ...DEFAULT_VIEW };
+		return viewFromLast(this.state.progress?.last) ?? { ...DEFAULT_VIEW };
 	}
 
 	currentMapView() {
@@ -1079,7 +1097,8 @@ class MistWalk {
 			if (navigator.permissions?.query) {
 				const result = await navigator.permissions.query({ name: 'geolocation' });
 				permission = result.state;
-				result.addEventListener?.('change', () => {
+				this.detachPermissionListener();
+				const onChange = () => {
 					if (
 						result.state === 'granted' &&
 						this.state.profile === 'live' &&
@@ -1088,7 +1107,10 @@ class MistWalk {
 					) {
 						void this.startLiveTracking();
 					}
-				});
+				};
+				result.addEventListener?.('change', onChange);
+				this.permissionStatus = result;
+				this.permissionChangeHandler = onChange;
 			}
 		} catch {
 			/* Permissions API varies by browser. */
@@ -1108,6 +1130,14 @@ class MistWalk {
 			this.state.tracking = 'idle';
 			this.refreshStatus();
 		}
+	}
+
+	detachPermissionListener(): void {
+		if (this.permissionStatus && this.permissionChangeHandler) {
+			this.permissionStatus.removeEventListener?.('change', this.permissionChangeHandler);
+		}
+		this.permissionStatus = null;
+		this.permissionChangeHandler = null;
 	}
 
 	async startLiveTracking({ userInitiated = false } = {}) {
@@ -1283,7 +1313,7 @@ class MistWalk {
 			const added = unlockCells(this.state.progress, cells, fix.t, source, session?.id || '');
 			addedCount = added.length;
 			if (added.length) {
-				session.unlocks += added.length;
+				if (session) session.unlocks += added.length;
 				const now = performance.now();
 				for (const cell of added.slice(0, 18)) {
 					this.recent.set(cell.key, now);
@@ -1364,8 +1394,10 @@ class MistWalk {
 		}
 		if (this.map) this.state.progress.last.zoom = this.map.zoom;
 
-		if (verdict.distance > 0) session.speed = verdict.speed || 0;
-		else if (verdict.walking && verdict.reason === 'stationary') session.speed = 0;
+		if (session) {
+			if (verdict.distance > 0) session.speed = verdict.speed || 0;
+			else if (verdict.walking && verdict.reason === 'stationary') session.speed = 0;
+		}
 
 		if (this.state.follow) this.followCurrent();
 		this.refreshPosition();
@@ -1830,13 +1862,15 @@ class MistWalk {
 		this.state.settings.lastProfile = 'demo';
 		saveSettings(this.state.settings);
 		this.stopLiveTracking({ pause: false });
-		const pos = this.state.progress.last || (this.map ? this.map.center : DEFAULT_VIEW);
+		const saved = viewFromLast(this.state.progress?.last);
+		const fallback = this.map ? this.map.center : DEFAULT_VIEW;
+		const pos = saved ?? fallback;
 		this.state.sim.position = { lat: pos.lat, lng: pos.lng };
 		this.state.sim.target = null;
 		this.state.sim.paused = false;
 		this.state.sim.lastFrame = 0;
 		this.state.sim.time = Date.now();
-		this.state.sim.anchored = Boolean(this.state.progress.last);
+		this.state.sim.anchored = Boolean(saved);
 		this.state.current = {
 			...this.state.sim.position,
 			accuracy: 4,
@@ -2122,9 +2156,9 @@ class MistWalk {
 		this.hasCentered = false;
 		this.newSession();
 		this.refreshAll();
-		const last = this.state.progress.last;
-		if (last && Number.isFinite(last.lat) && this.map) {
-			this.map.setView(last.lat, last.lng, last.zoom || 16, false);
+		const last = viewFromLast(this.state.progress.last);
+		if (last && this.map) {
+			this.map.setView(last.lat, last.lng, last.zoom, false);
 			this.hasCentered = true;
 		}
 		if (next === 'demo') {
@@ -2722,11 +2756,8 @@ class MistWalk {
 		this.newSession();
 		this.refreshAll();
 
-		const last = this.state.progress.last;
-		const view =
-			last && Number.isFinite(last.lat)
-				? { lat: last.lat, lng: last.lng, zoom: last.zoom || 16 }
-				: this.currentMapView();
+		const last = viewFromLast(this.state.progress.last);
+		const view = last ?? this.currentMapView();
 		const provider = this.state.settings.provider;
 		const basemap = this.state.settings.basemap;
 		const needsMap = !this.map || provider !== previousProvider || basemap !== previousBasemap;
@@ -3491,29 +3522,35 @@ class MistWalk {
 		}
 		this.lastSearchAt = now;
 		this.searchAbort?.abort();
-		this.searchAbort = new AbortController();
+		const controller = new AbortController();
+		this.searchAbort = controller;
 		this.state.search.loading = true;
 		this.state.search.error = '';
 		this.state.search.results = [];
 		try {
 			const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&q=${encodeURIComponent(q)}`;
 			const response = await fetch(url, {
-				signal: this.searchAbort.signal,
+				signal: controller.signal,
 				headers: { Accept: 'application/json' }
 			});
 			if (!response.ok) throw new Error(`Search returned ${response.status}.`);
 			const payload: unknown = await response.json();
+			if (this.searchAbort !== controller) return;
 			const results = (Array.isArray(payload) ? payload : []) as SearchResult[];
 			this.state.search.results = results.filter(
 				(item) => Number.isFinite(Number(item.lat)) && Number.isFinite(Number(item.lon))
 			);
 		} catch (err) {
 			if (errorName(err) === 'AbortError') return;
+			if (this.searchAbort !== controller) return;
 			console.error(err);
 			this.state.search.error =
 				'The free geocoder did not answer. Check your connection and try again.';
 		} finally {
-			this.state.search.loading = false;
+			if (this.searchAbort === controller) {
+				this.state.search.loading = false;
+				this.searchAbort = null;
+			}
 		}
 	}
 

@@ -4,8 +4,10 @@ import type {
 	ActiveSession,
 	ArchivedSession,
 	CellBounds,
+	CellMeta,
 	FixInput,
 	GridCell,
+	LastView,
 	LatLng,
 	Level,
 	LevelDefinition,
@@ -15,6 +17,7 @@ import type {
 	PlaceData,
 	PlaceItem,
 	Progress,
+	ProgressSettings,
 	ProgressSummary,
 	TravelMode,
 	Units,
@@ -43,6 +46,29 @@ export const MAX_SESSION_POINTS = 4_000;
 export const MAX_SESSIONS = 60;
 export const MAX_NOTE_LENGTH = 280;
 export const MAX_PLACE_NAME_LENGTH = 60;
+
+function readFiniteNumber(value: unknown): number | null {
+	if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+	if (typeof value === 'string' && value.trim() !== '') {
+		const parsed = Number(value);
+		return Number.isFinite(parsed) ? parsed : null;
+	}
+	return null;
+}
+
+function readNonNegative(value: unknown): number | null {
+	const parsed = readFiniteNumber(value);
+	return parsed !== null && parsed >= 0 ? parsed : null;
+}
+
+function readPositive(value: unknown): number | null {
+	const parsed = readFiniteNumber(value);
+	return parsed !== null && parsed > 0 ? parsed : null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
 
 /* ------------------------------------------------------------------ */
 /* Web Mercator helpers                                                */
@@ -80,13 +106,17 @@ export function cellKey(x: number, y: number): string {
 	return `${x.toString(36)}_${y.toString(36)}`;
 }
 
+const CELL_KEY_PART = /^-?[0-9a-z]+$/;
+
 export function parseCellKey(key: unknown): GridCell | null {
 	if (typeof key !== 'string') return null;
 	const parts = key.split('_');
 	if (parts.length !== 2) return null;
-	const x = parseInt(parts[0], 36);
-	const y = parseInt(parts[1], 36);
-	if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+	if (!CELL_KEY_PART.test(parts[0]) || !CELL_KEY_PART.test(parts[1])) return null;
+	const x = Number.parseInt(parts[0], 36);
+	const y = Number.parseInt(parts[1], 36);
+	if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return null;
+	if (cellKey(x, y) !== key) return null;
 	return { x, y, key };
 }
 
@@ -197,28 +227,18 @@ export function cellsAlongLine(from: LatLng, to: LatLng, stepM = 5): GridCell[] 
 
 export function normalizeFix(input: FixInput | null | undefined): NormalizedFix | null {
 	if (!input || typeof input !== 'object') return null;
-	const lat = Number(input.lat);
-	const lng = Number(input.lng);
-	if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+	const lat = readFiniteNumber(input.lat);
+	const lng = readFiniteNumber(input.lng);
+	if (lat === null || lng === null) return null;
 	if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
-	const accuracy = Number.isFinite(Number(input.accuracy))
-		? Math.max(0, Number(input.accuracy))
-		: null;
-	const t = Number.isFinite(Number(input.t)) ? Number(input.t) : Date.now();
-	let speed = null;
-	if (input.speed !== null && input.speed !== undefined && Number.isFinite(Number(input.speed))) {
-		const s = Number(input.speed);
-		if (s >= 0 && s < 120) speed = s;
-	}
-	let heading = null;
-	if (
-		input.heading !== null &&
-		input.heading !== undefined &&
-		Number.isFinite(Number(input.heading))
-	) {
-		const h = Number(input.heading);
-		if (h >= 0 && h < 360) heading = h;
-	}
+	const rawAccuracy = readFiniteNumber(input.accuracy);
+	const accuracy = rawAccuracy === null ? null : Math.max(0, rawAccuracy);
+	const rawT = readFiniteNumber(input.t);
+	const t = rawT === null || rawT <= 0 ? Date.now() : rawT;
+	const rawSpeed = readFiniteNumber(input.speed);
+	const speed = rawSpeed !== null && rawSpeed >= 0 && rawSpeed < 120 ? rawSpeed : null;
+	const rawHeading = readFiniteNumber(input.heading);
+	const heading = rawHeading !== null && rawHeading >= 0 && rawHeading < 360 ? rawHeading : null;
 	return { lat, lng, accuracy, t, speed, heading };
 }
 
@@ -659,95 +679,164 @@ export function createProgress(): Progress {
 	};
 }
 
+function sanitizePath(value: unknown): PathPoint[] {
+	if (!Array.isArray(value)) return [];
+	const points: PathPoint[] = [];
+	for (const item of value) {
+		if (!Array.isArray(item) || item.length < 2) continue;
+		const lat = readFiniteNumber(item[0]);
+		const lng = readFiniteNumber(item[1]);
+		if (lat === null || lng === null) continue;
+		if (lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+		points.push([lat, lng, readNonNegative(item[2]) ?? 0]);
+	}
+	return points;
+}
+
+function sanitizeCells(value: unknown): Record<string, CellMeta> {
+	const cells: Record<string, CellMeta> = {};
+	if (!isRecord(value)) return cells;
+	for (const [key, rawMeta] of Object.entries(value)) {
+		const cell = parseCellKey(key);
+		if (!cell) continue;
+		const meta = isRecord(rawMeta) ? rawMeta : {};
+		const clean: CellMeta = {
+			t: readNonNegative(meta.t) ?? 0,
+			n: Math.max(1, Math.floor(readFiniteNumber(meta.n) ?? 1))
+		};
+		if (typeof meta.s === 'string' && meta.s.trim()) clean.s = meta.s.trim().slice(0, 24);
+		const lt = readPositive(meta.lt);
+		if (lt !== null) clean.lt = lt;
+		if (typeof meta.ls === 'string' && meta.ls.trim()) clean.ls = meta.ls.trim().slice(0, 80);
+		cells[cell.key] = clean;
+	}
+	return cells;
+}
+
+function sanitizeProgressSettings(value: unknown): ProgressSettings {
+	const source = isRecord(value) ? value : {};
+	return {
+		units: source.units === 'imperial' ? 'imperial' : 'metric',
+		sound: typeof source.sound === 'boolean' ? source.sound : true,
+		haptics: typeof source.haptics === 'boolean' ? source.haptics : true,
+		autoTrack: typeof source.autoTrack === 'boolean' ? source.autoTrack : true,
+		wakeLock: typeof source.wakeLock === 'boolean' ? source.wakeLock : true
+	};
+}
+
+function sanitizeLastView(value: unknown): LastView | null {
+	if (!isRecord(value)) return null;
+	const lat = readFiniteNumber(value.lat);
+	const lng = readFiniteNumber(value.lng);
+	if (lat === null || lng === null) return null;
+	if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+	const view: LastView = { lat, lng };
+	const zoom = readFiniteNumber(value.zoom);
+	if (zoom !== null && zoom >= 1 && zoom <= 24) view.zoom = zoom;
+	const at = readNonNegative(value.at);
+	if (at !== null) view.at = at;
+	return view;
+}
+
 export function migrateProgress(raw: unknown): Progress {
 	if (!raw || typeof raw !== 'object') return createProgress();
 	const source = raw as Record<string, unknown>;
 	const base = createProgress();
-	const readPath = (value: unknown) =>
-		Array.isArray(value)
-			? (value.filter((point) => Array.isArray(point) && point.length >= 2) as Progress['path'])
-			: [];
-	const rawSessions = Array.isArray(source.sessions)
-		? source.sessions
-				.filter((session) => session && typeof session === 'object')
-				.map((session): ArchivedSession => {
-					const item = session as Record<string, unknown>;
-					return {
-						id: String(item.id || ''),
-						startedAt: Number(item.startedAt) || 0,
-						endedAt: Number(item.endedAt) || 0,
-						distance: Math.max(0, Number(item.distance) || 0),
-						walkingMs: Math.max(0, Number(item.walkingMs) || 0),
-						unlocks: Math.max(0, Number(item.unlocks) || 0),
-						profile: item.profile === 'demo' ? 'demo' : 'live',
-						path: readPath(item.path).slice(-MAX_SESSION_POINTS)
-					};
-				})
-		: [];
-	const sessions = rawSessions.slice(-MAX_SESSIONS);
-	const out: Progress = {
-		...base,
-		cells:
-			source.cells && typeof source.cells === 'object' ? (source.cells as Progress['cells']) : {},
-		path: readPath(source.path),
-		sessions,
-		notes: {},
-		last:
-			source.last && typeof source.last === 'object'
-				? (source.last as Progress['last'])
-				: base.last,
-		stats:
-			source.stats && typeof source.stats === 'object'
-				? { ...base.stats, ...(source.stats as Partial<Progress['stats']>) }
-				: base.stats,
-		settings:
-			source.settings && typeof source.settings === 'object'
-				? { ...base.settings, ...(source.settings as Partial<Progress['settings']>) }
-				: base.settings
+
+	const cells = sanitizeCells(source.cells);
+	const path = sanitizePath(source.path).slice(-MAX_PATH_POINTS);
+
+	const rawSessions = Array.isArray(source.sessions) ? source.sessions : [];
+	const sessionsAll: ArchivedSession[] = [];
+	rawSessions.forEach((session, index) => {
+		if (!isRecord(session)) return;
+		const sessionPath = sanitizePath(session.path).slice(-MAX_SESSION_POINTS);
+		let startedAt =
+			readPositive(session.startedAt) ??
+			readPositive(sessionPath[0]?.[2]) ??
+			readPositive(session.endedAt) ??
+			0;
+		let endedAt = readPositive(session.endedAt) ?? startedAt;
+		if (endedAt < startedAt) endedAt = startedAt;
+		if (!startedAt && endedAt) startedAt = endedAt;
+		const idText = typeof session.id === 'string' ? session.id.trim().slice(0, 80) : '';
+		sessionsAll.push({
+			id: idText || `walk-${endedAt.toString(36)}-${index}`,
+			startedAt,
+			endedAt,
+			distance: readNonNegative(session.distance) ?? 0,
+			walkingMs: readNonNegative(session.walkingMs) ?? 0,
+			unlocks: readNonNegative(session.unlocks) ?? 0,
+			profile: session.profile === 'demo' ? 'demo' : 'live',
+			path: sessionPath
+		});
+	});
+	const sessions = sessionsAll.slice(-MAX_SESSIONS);
+
+	const statsSource = isRecord(source.stats) ? source.stats : {};
+	const stats: Progress['stats'] = {
+		distance: readNonNegative(statsSource.distance) ?? 0,
+		walkingMs: readNonNegative(statsSource.walkingMs) ?? 0,
+		sessions: Math.max(
+			readNonNegative(statsSource.sessions) ?? 0,
+			sessionsAll.length,
+			sessions.length
+		),
+		unlocks: readNonNegative(statsSource.unlocks) ?? Object.keys(cells).length,
+		startedAt: readPositive(statsSource.startedAt) ?? base.stats.startedAt,
+		lastWalkAt: readNonNegative(statsSource.lastWalkAt) ?? 0
 	};
-	if (source.notes && typeof source.notes === 'object') {
+
+	const notes: Progress['notes'] = {};
+	if (isRecord(source.notes)) {
 		for (const [key, note] of Object.entries(source.notes)) {
-			if (!parseCellKey(key) || !note || typeof note !== 'object') continue;
-			const data = note as { text?: unknown; t?: unknown };
-			const text = String(data.text || '')
-				.replace(/\s+/g, ' ')
-				.trim()
-				.slice(0, MAX_NOTE_LENGTH);
+			const cell = parseCellKey(key);
+			if (!cell || !isRecord(note)) continue;
+			const text = normalizeNote(note.text);
 			if (!text) continue;
-			out.notes[key] = { text, t: Number(data.t) || 0 };
+			notes[cell.key] = { text, t: readNonNegative(note.t) ?? 0 };
 		}
 	}
-	if (source.places && typeof source.places === 'object') {
+
+	const places: Progress['places'] = {};
+	if (isRecord(source.places)) {
 		for (const [key, place] of Object.entries(source.places)) {
 			const cell = parseCellKey(key);
-			if (!cell || !place || typeof place !== 'object') continue;
-			const data = place as Record<string, unknown>;
-			const rating = normalizePlaceRating(data.rating);
+			if (!cell || !isRecord(place)) continue;
+			const rating = normalizePlaceRating(place.rating);
 			if (!rating) continue;
 			const center = cellCenter(cell);
-			const lat = Number(data.lat);
-			const lng = Number(data.lng);
-			out.places[key] = {
-				lat: Number.isFinite(lat) ? lat : center.lat,
-				lng: Number.isFinite(lng) ? lng : center.lng,
+			const rawLat = readFiniteNumber(place.lat);
+			const rawLng = readFiniteNumber(place.lng);
+			const lat = rawLat !== null && rawLat >= -90 && rawLat <= 90 ? rawLat : center.lat;
+			const lng = rawLng !== null && rawLng >= -180 && rawLng <= 180 ? rawLng : center.lng;
+			const item: PlaceData = {
+				lat,
+				lng,
 				rating,
-				name: normalizePlaceName(data.name) || undefined,
-				comment: normalizeNote(data.comment) || undefined,
-				t: Number(data.t) || 0,
-				ut: Number(data.ut) || undefined
+				t: readNonNegative(place.t) ?? 0
 			};
+			const name = normalizePlaceName(place.name);
+			if (name) item.name = name;
+			const comment = normalizeNote(place.comment);
+			if (comment) item.comment = comment;
+			const ut = readPositive(place.ut);
+			if (ut !== null) item.ut = ut;
+			places[cell.key] = item;
 		}
 	}
-	out.version = base.version;
-	if (!Number.isFinite(out.stats.distance)) out.stats.distance = 0;
-	if (!Number.isFinite(out.stats.walkingMs)) out.stats.walkingMs = 0;
-	if (!Number.isFinite(out.stats.unlocks)) out.stats.unlocks = Object.keys(out.cells).length;
-	out.stats.sessions = Math.max(
-		Number.isFinite(out.stats.sessions) ? out.stats.sessions : 0,
-		rawSessions.length,
-		out.sessions.length
-	);
-	return out;
+
+	return {
+		version: base.version,
+		cells,
+		path,
+		sessions,
+		notes,
+		places,
+		stats,
+		last: sanitizeLastView(source.last),
+		settings: sanitizeProgressSettings(source.settings)
+	};
 }
 
 export function unlockCells(
@@ -761,7 +850,7 @@ export function unlockCells(
 	for (const cell of cells) {
 		if (!cell || !cell.key) continue;
 		const existing = progress.cells[cell.key];
-		if (!existing) {
+		if (!existing || typeof existing !== 'object') {
 			progress.cells[cell.key] = {
 				t,
 				n: 1,
@@ -771,7 +860,8 @@ export function unlockCells(
 			added.push(cell);
 		} else {
 			if (!visitId || existing.ls !== visitId) {
-				existing.n = (existing.n || 1) + 1;
+				const count = Math.floor(Number(existing.n));
+				existing.n = (Number.isFinite(count) && count >= 1 ? count : 1) + 1;
 			}
 			existing.lt = t;
 			if (visitId) existing.ls = visitId;
@@ -901,22 +991,22 @@ export function archiveSession(
 }
 
 export function normalizeNote(text: unknown): string {
-	return String(text || '')
-		.replace(/\s+/g, ' ')
-		.trim()
-		.slice(0, MAX_NOTE_LENGTH);
+	let value = '';
+	if (typeof text === 'string') value = text;
+	else if (typeof text === 'number' && Number.isFinite(text)) value = String(text);
+	return value.replace(/\s+/g, ' ').trim().slice(0, MAX_NOTE_LENGTH);
 }
 
 export function normalizePlaceName(text: unknown): string {
-	return String(text || '')
-		.replace(/\s+/g, ' ')
-		.trim()
-		.slice(0, MAX_PLACE_NAME_LENGTH);
+	let value = '';
+	if (typeof text === 'string') value = text;
+	else if (typeof text === 'number' && Number.isFinite(text)) value = String(text);
+	return value.replace(/\s+/g, ' ').trim().slice(0, MAX_PLACE_NAME_LENGTH);
 }
 
 export function normalizePlaceRating(value: unknown): number {
-	const number = Number(value);
-	if (!Number.isFinite(number) || number <= 0) return 0;
+	const number = readFiniteNumber(value);
+	if (number === null || number <= 0) return 0;
 	return Math.max(1, Math.min(5, Math.round(number)));
 }
 
@@ -959,11 +1049,13 @@ export function setPlace(
 	progress.places = progress.places && typeof progress.places === 'object' ? progress.places : {};
 	const existing = progress.places[key];
 	const center = cellCenter(cell);
-	const lat = Number(place.lat);
-	const lng = Number(place.lng);
+	const latValue = readFiniteNumber(place.lat);
+	const lngValue = readFiniteNumber(place.lng);
+	const lat = latValue !== null && latValue >= -90 && latValue <= 90 ? latValue : null;
+	const lng = lngValue !== null && lngValue >= -180 && lngValue <= 180 ? lngValue : null;
 	const data: PlaceData = {
-		lat: Number.isFinite(lat) ? lat : (existing?.lat ?? center.lat),
-		lng: Number.isFinite(lng) ? lng : (existing?.lng ?? center.lng),
+		lat: lat ?? existing?.lat ?? center.lat,
+		lng: lng ?? existing?.lng ?? center.lng,
 		rating,
 		t: existing?.t || t,
 		ut: t
@@ -991,17 +1083,20 @@ export function listPlaces(progress: Progress): PlaceItem[] {
 		const rating = normalizePlaceRating(place?.rating);
 		if (!cell || !rating) continue;
 		const center = cellCenter(cell);
-		const lat = Number(place.lat);
-		const lng = Number(place.lng);
+		const rawLat = readFiniteNumber(place.lat);
+		const rawLng = readFiniteNumber(place.lng);
+		const lat = rawLat !== null && rawLat >= -90 && rawLat <= 90 ? rawLat : center.lat;
+		const lng = rawLng !== null && rawLng >= -180 && rawLng <= 180 ? rawLng : center.lng;
+		const ut = readPositive(place.ut);
 		places.push({
 			key,
-			lat: Number.isFinite(lat) ? lat : center.lat,
-			lng: Number.isFinite(lng) ? lng : center.lng,
+			lat,
+			lng,
 			rating,
 			name: normalizePlaceName(place.name) || undefined,
 			comment: normalizeNote(place.comment) || undefined,
-			t: Number(place.t) || 0,
-			ut: Number(place.ut) || undefined
+			t: readNonNegative(place.t) ?? 0,
+			ut: ut ?? undefined
 		});
 	}
 	return places.sort((a, b) => b.rating - a.rating || (b.ut || b.t) - (a.ut || a.t));
@@ -1009,34 +1104,48 @@ export function listPlaces(progress: Progress): PlaceItem[] {
 
 export function progressStats(progress: Progress): ProgressSummary {
 	const cells = Object.entries(progress.cells || {});
+	const sessions = Array.isArray(progress.sessions) ? progress.sessions : [];
 	let area = 0;
+	let count = 0;
 	let visits = 0;
 	let favoriteCells = 0;
 	let maxVisits = 0;
 	const days = new Set<string>();
 	let firstAt: number | null = null;
 	let lastAt: number | null = null;
+	const markDay = (value: unknown): void => {
+		const stamp = readFiniteNumber(value);
+		if (stamp === null || stamp <= 0) return;
+		days.add(dayKey(stamp));
+		if (firstAt === null || stamp < firstAt) firstAt = stamp;
+		if (lastAt === null || stamp > lastAt) lastAt = stamp;
+	};
 	for (const [key, meta] of cells) {
 		const cell = parseCellKey(key);
 		if (!cell) continue;
+		count += 1;
 		const center = cellCenter(cell);
 		area += cellAreaM2(center.lat);
-		const count = Math.max(1, Number(meta?.n) || 1);
-		visits += count;
-		maxVisits = Math.max(maxVisits, count);
-		if (count >= 2) favoriteCells += 1;
-		if (meta && Number.isFinite(meta.t)) {
-			const day = dayKey(meta.t);
-			days.add(day);
-			if (firstAt === null || meta.t < firstAt) firstAt = meta.t;
-			if (lastAt === null || meta.t > lastAt) lastAt = meta.t;
-		}
+		const rawCount = readFiniteNumber(meta?.n);
+		const visitsForCell = rawCount !== null && rawCount >= 1 ? Math.floor(rawCount) : 1;
+		visits += visitsForCell;
+		maxVisits = Math.max(maxVisits, visitsForCell);
+		if (visitsForCell >= 2) favoriteCells += 1;
+		markDay(meta?.t);
+		markDay(meta?.lt);
+	}
+	for (const session of sessions) {
+		if (!session || typeof session !== 'object') continue;
+		markDay(readPositive(session.startedAt) ?? session.endedAt);
 	}
 	const orderedDays = [...days].sort();
 	let streak = 0;
 	if (orderedDays.length) {
-		const today = dayKey(Date.now());
-		const yesterday = dayKey(Date.now() - 86_400_000);
+		const now = new Date();
+		const today = dayKey(now.getTime());
+		const yesterday = dayKey(
+			new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).getTime()
+		);
 		const lastDay = orderedDays[orderedDays.length - 1];
 		if (lastDay === today || lastDay === yesterday) {
 			streak = 1;
@@ -1048,25 +1157,28 @@ export function progressStats(progress: Progress): ProgressSummary {
 			}
 		}
 	}
-	const count = cells.length;
 	const level = levelFor(count);
+	const notes = progress.notes && typeof progress.notes === 'object' ? progress.notes : {};
+	let noteCount = 0;
+	for (const key of Object.keys(notes)) {
+		if (parseCellKey(key)) noteCount += 1;
+	}
 	return {
 		cellCount: count,
 		areaM2: area,
 		visits,
 		favoriteCells,
 		maxVisits,
-		archivedSessions: Array.isArray(progress.sessions) ? progress.sessions.length : 0,
-		sessions: Number(progress.stats.sessions) || 0,
-		notes:
-			progress.notes && typeof progress.notes === 'object' ? Object.keys(progress.notes).length : 0,
+		archivedSessions: sessions.length,
+		sessions: readNonNegative(progress.stats?.sessions) ?? 0,
+		notes: noteCount,
 		days: orderedDays.length,
 		streak,
 		firstAt,
 		lastAt,
 		level,
-		distance: progress.stats.distance || 0,
-		walkingMs: progress.stats.walkingMs || 0
+		distance: readNonNegative(progress.stats?.distance) ?? 0,
+		walkingMs: readNonNegative(progress.stats?.walkingMs) ?? 0
 	};
 }
 
@@ -1094,7 +1206,7 @@ export function levelFor(cellCount: number): Level {
 }
 
 export function dayKey(t: number): string {
-	const d = new Date(t);
+	const d = new Date(Number.isFinite(t) ? t : 0);
 	const y = d.getFullYear();
 	const m = String(d.getMonth() + 1).padStart(2, '0');
 	const day = String(d.getDate()).padStart(2, '0');

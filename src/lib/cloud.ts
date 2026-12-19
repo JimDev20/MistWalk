@@ -49,11 +49,18 @@ export async function watchCloudAuth(callback: (user: User | null) => void): Pro
 	} = await supabase.auth.getSession();
 	callback(session?.user || null);
 	if (authSubscription) authSubscription.unsubscribe();
+	let active = true;
 	const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-		callback(nextSession?.user || null);
+		const user = nextSession?.user || null;
+		// Supabase warns against awaiting other auth calls inside this callback.
+		// Defer the handler so refreshMembership()/getSession() cannot deadlock.
+		setTimeout(() => {
+			if (active) callback(user);
+		}, 0);
 	});
 	authSubscription = data.subscription;
 	return () => {
+		active = false;
 		authSubscription?.unsubscribe();
 		authSubscription = null;
 	};

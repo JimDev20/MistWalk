@@ -8,17 +8,33 @@
 	let placeRating = $state(0);
 	let placeComment = $state('');
 	let placeFormKey = '';
+	let notesOpen = false;
+	let placesOpen = false;
 
 	$effect(() => {
-		if (app.state.modal === 'journey-modal' && app.state.journey.tab === 'notes') {
-			noteKey = app.currentCellKey();
-			noteText = app.noteForCurrent();
+		const active = app.state.modal === 'journey-modal' && app.state.journey.tab === 'notes';
+		if (!active) {
+			notesOpen = false;
+			return;
 		}
+		if (notesOpen) return;
+		notesOpen = true;
+		noteKey = app.currentCellKey();
+		noteText = app.noteForCurrent();
 	});
 
 	$effect(() => {
+		const active = app.state.modal === 'journey-modal' && app.state.journey.tab === 'places';
+		if (!active) {
+			placesOpen = false;
+			placeFormKey = '';
+			return;
+		}
+		if (!placesOpen) {
+			placesOpen = true;
+			placeFormKey = '';
+		}
 		const draft = app.state.placeDraft;
-		if (app.state.modal !== 'journey-modal' || app.state.journey.tab !== 'places') return;
 		const seed = draft ? `${draft.key}:${draft.ut ?? draft.t ?? ''}` : 'none';
 		if (seed === placeFormKey) return;
 		placeFormKey = seed;

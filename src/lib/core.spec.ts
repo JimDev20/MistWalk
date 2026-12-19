@@ -293,6 +293,23 @@ describe('walking gate', () => {
 	});
 });
 
+describe('cell key parsing', () => {
+	it('accepts only canonical base-36 cell keys', () => {
+		const cell = cellFromLatLng(-33.8688, 151.2093);
+		expect(parseCellKey(cellKey(cell.x, cell.y))).toEqual(cell);
+		expect(parseCellKey('z_1')).toEqual({ x: 35, y: 1, key: 'z_1' });
+		expect(parseCellKey('0z_1')).toBeNull();
+		expect(parseCellKey('Z_1')).toBeNull();
+		expect(parseCellKey(' 1_2')).toBeNull();
+		expect(parseCellKey('1_2_3')).toBeNull();
+		expect(parseCellKey('+1_2')).toBeNull();
+		expect(parseCellKey('zzzzzzzzzzzz_1')).toBeNull();
+		expect(parseCellKey('1_')).toBeNull();
+		expect(parseCellKey('_1')).toBeNull();
+		expect(parseCellKey(42)).toBeNull();
+	});
+});
+
 describe('fix normalization', () => {
 	it('retains a valid heading', () => {
 		const fix = normalizeFix({ lat: 14.5547, lng: 121.0244, accuracy: 8, heading: 123.4, t: 1 });
@@ -303,6 +320,36 @@ describe('fix normalization', () => {
 		expect(normalizeFix({ lat: 1, lng: 2, heading: 360 })!.heading).toBeNull();
 		expect(normalizeFix({ lat: 1, lng: 2, heading: -1 })!.heading).toBeNull();
 		expect(normalizeFix({ lat: 1, lng: 2, heading: 'north' })!.heading).toBeNull();
+	});
+
+	it('rejects missing or out-of-range coordinates', () => {
+		expect(normalizeFix(null)).toBeNull();
+		expect(normalizeFix({})).toBeNull();
+		expect(normalizeFix({ lat: '', lng: '' })).toBeNull();
+		expect(normalizeFix({ lat: 'north', lng: 2 })).toBeNull();
+		expect(normalizeFix({ lat: 91, lng: 2 })).toBeNull();
+		expect(normalizeFix({ lat: 14, lng: -181 })).toBeNull();
+		expect(normalizeFix({ lat: null, lng: null })).toBeNull();
+	});
+
+	it('fills safe defaults for missing or invalid metadata', () => {
+		const before = Date.now();
+		const fix = normalizeFix({
+			lat: '14.5',
+			lng: '121',
+			accuracy: null,
+			speed: 999,
+			heading: -10,
+			t: 0
+		})!;
+		const after = Date.now();
+		expect(fix.lat).toBe(14.5);
+		expect(fix.lng).toBe(121);
+		expect(fix.accuracy).toBeNull();
+		expect(fix.speed).toBeNull();
+		expect(fix.heading).toBeNull();
+		expect(fix.t).toBeGreaterThanOrEqual(before);
+		expect(fix.t).toBeLessThanOrEqual(after);
 	});
 });
 
@@ -355,6 +402,199 @@ describe('progress', () => {
 	it('upgrades the stored progress version', () => {
 		const migrated = migrateProgress({ version: 1, cells: {}, path: [] });
 		expect(migrated.version).toBe(PROGRESS_VERSION);
+	});
+
+	it('sanitizes malformed stored cells, paths, sessions, stats, notes, places, and views', () => {
+		const validCell = cellFromLatLng(14.5547, 121.0244);
+		const center = cellCenter(validCell);
+		const secondKey = cellKey(1, 2);
+		const migrated = migrateProgress({
+			version: 1,
+			cells: {
+				[validCell.key]: { t: '100', n: -3, s: '  gps  ', lt: 200, ls: 'walk-1' },
+				bad: { t: 1 },
+				'0z_1': { t: 1 }
+			},
+			path: [
+				[14.5547, 121.0244, 100],
+				[200, 121, 1],
+				['abc', 121, 1],
+				['14.5', '121.0', -5],
+				[null, null, 1],
+				[14.6, 121.1]
+			],
+			sessions: [
+				null,
+				'bad',
+				{
+					startedAt: -1,
+					endedAt: 50,
+					path: [
+						[14.5, 121, 30],
+						[999, 0, 1]
+					],
+					distance: -5,
+					walkingMs: '70',
+					unlocks: -2
+				},
+				{ id: '  walk-x  ', startedAt: 100, endedAt: 40, path: 'no' }
+			],
+			stats: { distance: -10, sessions: 0, unlocks: -1, startedAt: -5, lastWalkAt: 'bad' },
+			notes: {
+				[validCell.key]: { text: '  hi  ', t: -4 },
+				bad: { text: 'nope' },
+				[secondKey]: { text: '   ' }
+			},
+			places: {
+				[validCell.key]: {
+					rating: '5',
+					lat: 999,
+					lng: null,
+					name: 123,
+					comment: '  ok ',
+					t: -1,
+					ut: 0
+				},
+				[secondKey]: { rating: 4, lat: '14.5', lng: '121.0', name: null, ut: 5 }
+			},
+			last: { lat: 999, lng: 121, zoom: 99 },
+			settings: { units: 'imperial', sound: 'yes', wakeLock: false }
+		});
+
+		expect(Object.keys(migrated.cells)).toEqual([validCell.key]);
+		expect(migrated.cells[validCell.key]).toEqual({
+			t: 100,
+			n: 1,
+			s: 'gps',
+			lt: 200,
+			ls: 'walk-1'
+		});
+		expect(migrated.path).toEqual([
+			[14.5547, 121.0244, 100],
+			[14.5, 121, 0],
+			[14.6, 121.1, 0]
+		]);
+		expect(migrated.sessions).toEqual([
+			{
+				id: `walk-${(50).toString(36)}-2`,
+				startedAt: 30,
+				endedAt: 50,
+				distance: 0,
+				walkingMs: 70,
+				unlocks: 0,
+				profile: 'live',
+				path: [[14.5, 121, 30]]
+			},
+			{
+				id: 'walk-x',
+				startedAt: 100,
+				endedAt: 100,
+				distance: 0,
+				walkingMs: 0,
+				unlocks: 0,
+				profile: 'live',
+				path: []
+			}
+		]);
+		expect(migrated.stats.distance).toBe(0);
+		expect(migrated.stats.walkingMs).toBe(0);
+		expect(migrated.stats.sessions).toBe(2);
+		expect(migrated.stats.unlocks).toBe(1);
+		expect(migrated.stats.startedAt).toBeGreaterThan(0);
+		expect(migrated.stats.lastWalkAt).toBe(0);
+		expect(migrated.notes).toEqual({ [validCell.key]: { text: 'hi', t: 0 } });
+		expect(Object.keys(migrated.places).sort()).toEqual([validCell.key, secondKey].sort());
+		expect(migrated.places[validCell.key]).toMatchObject({
+			lat: center.lat,
+			lng: center.lng,
+			rating: 5,
+			name: '123',
+			comment: 'ok',
+			t: 0
+		});
+		expect('ut' in migrated.places[validCell.key]).toBe(false);
+		expect(migrated.places[secondKey]).toEqual({
+			lat: 14.5,
+			lng: 121,
+			rating: 4,
+			t: 0,
+			ut: 5
+		});
+		expect(migrated.last).toBeNull();
+		expect(migrated.settings).toEqual({
+			units: 'imperial',
+			sound: true,
+			haptics: true,
+			autoTrack: true,
+			wakeLock: false
+		});
+
+		expect(migrateProgress({ last: { lat: '14.5', lng: '121', zoom: 0, at: -5 } }).last).toEqual({
+			lat: 14.5,
+			lng: 121
+		});
+	});
+
+	it('repairs malformed cell records when unlocking', () => {
+		const progress = createProgress();
+		const cell = cellFromLatLng(14.5547, 121.0244);
+		const legacy = cellFromLatLng(14.5557, 121.0244);
+		(progress.cells as Record<string, unknown>)[cell.key] = { n: 'oops' };
+		(progress.cells as Record<string, unknown>)[legacy.key] = null;
+		const added = unlockCells(progress, [cell, legacy], 123);
+		expect(added.map((item) => item.key)).toEqual([legacy.key]);
+		expect(progress.cells[cell.key]).toMatchObject({ n: 2, lt: 123 });
+		expect(progress.cells[legacy.key]).toMatchObject({ t: 123, n: 1 });
+	});
+
+	it('counts last-visit days and archived sessions toward streak and ignores malformed data', () => {
+		const now = new Date();
+		const todayNoon = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12).getTime();
+		const yesterdayNoon = new Date(
+			now.getFullYear(),
+			now.getMonth(),
+			now.getDate() - 1,
+			12
+		).getTime();
+		const dayBeforeNoon = new Date(
+			now.getFullYear(),
+			now.getMonth(),
+			now.getDate() - 2,
+			12
+		).getTime();
+		const progress = createProgress();
+		const first = cellFromLatLng(14.5547, 121.0244);
+		const second = cellFromLatLng(14.5557, 121.0244);
+		progress.cells[first.key] = { t: yesterdayNoon, n: 1 };
+		progress.cells[second.key] = { t: 0, n: 1, lt: dayBeforeNoon };
+		progress.cells.bad = { t: todayNoon, n: 1 };
+		progress.notes[first.key] = { text: 'note', t: 1 };
+		progress.notes.bad = { text: 'bad', t: 1 };
+		progress.sessions.push({
+			id: 'walk-today',
+			startedAt: todayNoon,
+			endedAt: todayNoon + 60_000,
+			distance: 100,
+			walkingMs: 1000,
+			unlocks: 1,
+			profile: 'live',
+			path: []
+		});
+		progress.stats.sessions = 3;
+		progress.stats.distance = 123.4;
+		progress.stats.walkingMs = 500;
+		const stats = progressStats(progress);
+		expect(stats.cellCount).toBe(2);
+		expect(stats.visits).toBe(2);
+		expect(stats.days).toBe(3);
+		expect(stats.streak).toBe(3);
+		expect(stats.notes).toBe(1);
+		expect(stats.archivedSessions).toBe(1);
+		expect(stats.sessions).toBe(3);
+		expect(stats.distance).toBe(123.4);
+		expect(stats.walkingMs).toBe(500);
+		expect(stats.firstAt).toBe(dayBeforeNoon);
+		expect(stats.lastAt).toBe(todayNoon);
 	});
 
 	it('stores one rated favorite place per tile and migrates it', () => {
