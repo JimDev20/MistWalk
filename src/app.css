@@ -6025,6 +6025,11 @@ textarea {
 		height: 40px;
 		margin-left: auto;
 	}
+	.hud.is-open ~ .sim-panel {
+		opacity: 0;
+		visibility: hidden;
+		pointer-events: none;
+	}
 	.sim-panel ~ .sample-banner {
 		top: calc(180px + var(--safe-top));
 	}
@@ -6036,5 +6041,15 @@ textarea {
 	}
 	.toast-stack {
 		bottom: calc(118px + var(--safe-bottom));
+	}
+}
+
+@media (max-width: 340px) {
+	.map-controls {
+		gap: 5px;
+	}
+	.map-btn {
+		width: 42px;
+		height: 42px;
 	}
 }
