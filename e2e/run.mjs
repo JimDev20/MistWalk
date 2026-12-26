@@ -129,6 +129,12 @@ async function open(size = { width: 390, height: 844 }, setup = {}) {
 		});
 	await page.addInitScript(phone);
 	if (setup.offline) await page.route('https://**', (r) => r.abort());
+	if (setup.old)
+		// An unknown unit behaves like dvh does before Chrome 108.
+		await page.route('**/*.css', async (route) => {
+			const response = await route.fetch();
+			await route.fulfill({ response, body: (await response.text()).replace(/dvh/g, 'zzz') });
+		});
 	await page.goto(URL_);
 	await page.waitForFunction(() => globalThis.__mistwalk?.app.state.ready);
 	return page;
@@ -430,6 +436,27 @@ const groups = {
 			'old: streets are drawn',
 			await until(page, () => globalThis.__mistwalk.app.map.map?.queryRenderedFeatures().length > 5)
 		);
+		for (const id of ['settings', 'help', 'journey']) {
+			await page.evaluate((m) => globalThis.__mistwalk.app.openModal(`${m}-modal`), id);
+			await page.waitForTimeout(500);
+			const box = await page.evaluate((m) => {
+				const card = document.querySelector(`#${m}-modal .modal-card`).getBoundingClientRect();
+				const body = document.querySelector(`#${m}-modal .modal-body`);
+				body.scrollTop = 1e6;
+				return {
+					top: card.top,
+					bottom: card.bottom - innerHeight,
+					end: Math.abs(body.scrollHeight - body.clientHeight - body.scrollTop),
+					body: body.getBoundingClientRect().bottom - innerHeight
+				};
+			}, id);
+			check(
+				`old: ${id} fits and scrolls to its end`,
+				box.top >= 0 && box.bottom <= 1 && box.body <= 1 && box.end <= 1,
+				box
+			);
+			await page.evaluate(() => globalThis.__mistwalk.app.closeAllModals());
+		}
 		check('old: no script errors', !page.problems.length, page.problems);
 		await page.context().close();
 	},

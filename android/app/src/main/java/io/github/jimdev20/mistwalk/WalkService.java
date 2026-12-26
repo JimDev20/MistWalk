@@ -60,7 +60,7 @@ public class WalkService extends Service implements LocationListener {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (running) return START_NOT_STICKY;
+        if (running) return START_STICKY;
         try {
             ServiceCompat.startForeground(this, NOTICE, notice(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
             listen();
@@ -68,10 +68,13 @@ public class WalkService extends Service implements LocationListener {
         } catch (RuntimeException e) {
             Log.w("MistWalk", "Tracking could not start", e);
             stopReason = "failed";
+            starting = false;
             stopSelf();
+            return START_NOT_STICKY;
         }
         starting = false;
-        return START_NOT_STICKY;
+        // If Android ends the app during a walk, it starts the service again and the walk goes on.
+        return START_STICKY;
     }
 
     private void listen() {

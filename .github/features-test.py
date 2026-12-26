@@ -180,7 +180,32 @@ def main():
     share('Challenge a friend', 'challenge')
     shell('input keyevent 4')
 
-    # 5. The saved map after a restart without internet. The picture is checked by eye.
+    # 5. Android ends the app in the middle of a walk: the service must come back alone and go on counting.
+    def tiles():
+        m = re.search(r'MistWalk: ([0-9,]+) tiles', wait('MistWalk: [0-9,]+ tiles'))
+        return int(m.group(1).replace(',', ''))
+    before = tiles()
+    shell('input keyevent 3')
+    time.sleep(3)
+    old = shell(f'pidof {ID}').strip()
+    shell(f'su 0 kill -9 {old}')
+    end = time.time() + 60
+    while time.time() < end:
+        pid = shell(f'pidof {ID}').strip()
+        if pid and pid != old and 'isForeground=true' in shell(f'dumpsys activity services {ID}'):
+            break
+        time.sleep(1)
+    else:
+        raise SystemExit('RESULT the walk did not come back after Android ended the app')
+    time.sleep(35)
+    shell(f'am start -W -n {ID}/.MainActivity')
+    time.sleep(8)
+    after = tiles()
+    say(f'ended by Android in a walk: {before} tiles before, {after} after')
+    if after - before < 3:
+        raise SystemExit('RESULT the walk did not go on')
+
+    # 6. The saved map after a restart without internet. The picture is checked by eye.
     shell('cmd connectivity airplane-mode enable')
     shell('svc wifi disable; svc data disable')
     time.sleep(4)

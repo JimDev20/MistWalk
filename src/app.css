@@ -25,6 +25,7 @@
 	--display: 'Bahnschrift', 'DIN Alternate', 'Arial Narrow', 'Segoe UI', sans-serif;
 	--body: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
 	--mono: 'Cascadia Mono', 'SFMono-Regular', 'Consolas', monospace;
+	--full-height: 100vh;
 	--safe-top: env(safe-area-inset-top, 0px);
 	--safe-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -5257,8 +5258,7 @@ textarea {
 	.modal-card {
 		width: 100%;
 		max-width: 100%;
-		max-height: calc(100vh - var(--safe-top) - 8px);
-		max-height: calc(100dvh - var(--safe-top) - 8px);
+		max-height: calc(var(--full-height) - var(--safe-top) - 8px);
 		margin: 0;
 		border-bottom: 0;
 		border-radius: 18px 18px 0 0;
@@ -5300,8 +5300,7 @@ textarea {
 
 	.journey-modal {
 		width: 100%;
-		max-height: calc(100vh - var(--safe-top) - 8px);
-		max-height: calc(100dvh - var(--safe-top) - 8px);
+		max-height: calc(var(--full-height) - var(--safe-top) - 8px);
 	}
 
 	.access-gate {
@@ -5406,8 +5405,7 @@ textarea {
 		bottom: auto;
 		left: calc(10px + var(--safe-left));
 		width: min(320px, 46vw);
-		max-height: calc(100vh - 72px - var(--safe-top) - var(--safe-bottom));
-		max-height: calc(100dvh - 72px - var(--safe-top) - var(--safe-bottom));
+		max-height: calc(var(--full-height) - 72px - var(--safe-top) - var(--safe-bottom));
 		padding: 14px;
 		overflow-y: auto;
 		overscroll-behavior: contain;
@@ -5565,8 +5563,7 @@ textarea {
 	}
 
 	.modal-card {
-		max-height: calc(100vh - 16px - var(--safe-top) - var(--safe-bottom));
-		max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom));
+		max-height: calc(var(--full-height) - 16px - var(--safe-top) - var(--safe-bottom));
 	}
 
 	.access-gate {
@@ -6146,6 +6143,13 @@ textarea {
 	.journey-badge-total {
 		flex-wrap: wrap;
 		white-space: normal;
+	}
+}
+
+/* Web engines before Chrome 108 do not know dvh. A rule with both dvh and var() would be lost there, fallback included. */
+@supports (height: 100dvh) {
+	:root {
+		--full-height: 100dvh;
 	}
 }
 

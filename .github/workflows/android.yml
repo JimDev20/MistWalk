@@ -48,6 +48,9 @@ jobs:
           done
           "$T/aapt2" dump badging mistwalk.apk | grep -E "^package|dkVersion|debuggable" | tee badging.txt
           ! grep -q debuggable badging.txt
+          "$T/aapt2" dump xmltree --file AndroidManifest.xml mistwalk.apk > manifest.txt
+          grep -q WalkService manifest.txt
+          if grep EmojiCompatInitializer manifest.txt; then echo "::error::The emoji helper is back"; exit 1; fi
       - uses: actions/upload-artifact@v4
         with: { name: mistwalk-apk, path: mistwalk.apk, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
