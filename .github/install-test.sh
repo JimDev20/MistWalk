@@ -38,7 +38,7 @@ PY
 # Tiles cleared so far, read from the window title ("MistWalk: 13 tiles revealed"). Every Android version reports it.
 tiles() { grep -oE 'MistWalk: [0-9,]+ tiles revealed' "shots/$1.xml" | head -1 | tr -cd '0-9'; }
 walk() {
-  python3 - <<'PY'
+  exec python3 - <<'PY' # exec: so that stopping the walk really stops it
 import subprocess,time
 t0=time.time()
 while time.time()-t0<900:
