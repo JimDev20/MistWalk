@@ -1,6 +1,7 @@
 """Uses the app on a test phone like a new user: Android's permission questions, saving an area, sharing, phone settings."""
 import re, subprocess, sys, threading, time
 from pathlib import Path
+from phone_page import page_nodes
 
 ID = 'io.github.jimdev20.mistwalk'
 SHOTS = Path('shots')
@@ -28,6 +29,13 @@ def shot(name):
 
 
 def nodes():
+    # The app's own page when it is in front and answers; Android's tool for system windows and questions.
+    if ID in top():
+        found = page_nodes()
+        if found:
+            (SHOTS / 'last.xml').write_text('\n'.join(found), encoding='utf8')
+            return found
+    shell('rm -f /sdcard/ui.xml')
     shell('uiautomator dump /sdcard/ui.xml')
     xml = shell('cat /sdcard/ui.xml')
     (SHOTS / 'last.xml').write_text(xml, encoding='utf8')
@@ -108,13 +116,15 @@ def share(button, label):
     say(f'share window opens and closes: {label}')
 
 
+def play_services_ended_it():
+    """A WebView loads fonts from Google Play Services. When that updates itself, Android ends every app using it."""
+    return re.search(r'Killing \d+:' + re.escape(ID) + r'.*depends on provider com.google.android.gms', sh('logcat', '-d'))
+
+
 def main():
     sdk = int(shell('getprop ro.build.version.sdk'))
-    sh('install', 'mistwalk.apk', check=True)
-    shell('settings put secure location_mode 3')
     sh('logcat', '-c')
     shell(f'am start -W -n {ID}/.MainActivity')
-    threading.Thread(target=walker, daemon=True).start()
 
     # 1. The person first says no, reads the help, then says yes.
     tap(wait('text="Enable live GPS"', 60))
@@ -148,17 +158,7 @@ def main():
         raise SystemExit('RESULT the suggested name is missing')
     t0 = time.time()
     tap(n)
-    # The list of what is on the screen can be out of date. Leaving the app and coming back refreshes it.
-    tries = 0
-    while not find('Delete Area 1'):
-        if time.time() - t0 > 200:
-            raise SystemExit('RESULT the area was not saved')
-        tries += 1
-        if tries % 6 == 0:
-            shell('input keyevent 3')
-            time.sleep(2)
-            shell(f'am start -W -n {ID}/.MainActivity')
-        time.sleep(2)
+    wait('Delete Area 1', 200)
     say(f'area saved in {time.time() - t0:.0f} s')
     shot('area-saved')
 
@@ -229,7 +229,19 @@ def main():
 
 
 try:
-    main()
+    sh('install', 'mistwalk.apk', check=True)
+    shell('settings put secure location_mode 3')
+    threading.Thread(target=walker, daemon=True).start()
+    try:
+        main()
+    except SystemExit:
+        if not play_services_ended_it():
+            raise
+        # New test phones update Play Services in their first minutes. Begin again, once.
+        say('Play Services updated itself and Android ended the app; starting over')
+        shell(f'pm clear {ID}')
+        shell('input keyevent 3')
+        main()
 except BaseException as e:
     print(e if isinstance(e, SystemExit) else f'RESULT {type(e).__name__}: {e}', flush=True)
     shot('failure')

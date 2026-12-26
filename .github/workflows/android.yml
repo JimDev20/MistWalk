@@ -71,6 +71,7 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: pip install --break-system-packages websocket-client==1.9.2
       - uses: reactivecircus/android-emulator-runner@v2
         with: { api-level: '${{ matrix.api }}', arch: x86_64, target: google_apis, ram-size: 4096M, script: bash .github/install-test.sh }
       - uses: actions/upload-artifact@v4
@@ -93,6 +94,7 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: pip install --break-system-packages websocket-client==1.9.2
       - uses: reactivecircus/android-emulator-runner@v2
         with: { api-level: '${{ matrix.api }}', arch: x86_64, target: google_apis, ram-size: 4096M, script: python3 .github/features-test.py }
       - uses: actions/upload-artifact@v4

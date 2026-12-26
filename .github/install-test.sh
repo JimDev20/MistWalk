@@ -19,14 +19,8 @@ report() {
 trap report EXIT
 # look NAME PATTERN: waits until the screen shows the text.
 look() {
-  for n in $(seq 30); do
-    # Stuck: leave the app and come back, which rebuilds what the dump tool sees. The walk goes on meanwhile.
-    if [ $((n % 8)) = 0 ]; then adb shell input keyevent 3; sleep 2; adb shell am start -W -n "$ID/.MainActivity" >/dev/null; sleep 3; fi
-    # Android's dump tool itself sometimes crashes on a web page; its compressed form then still works.
-    adb shell rm -f /sdcard/ui.xml
-    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-    adb shell ls /sdcard/ui.xml >/dev/null 2>&1 || adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || true
-    adb pull /sdcard/ui.xml "shots/$1.xml" >/dev/null 2>&1 || true
+  for _ in $(seq 30); do
+    python3 .github/phone_page.py "shots/$1.xml" || true
     if grep -qiE "$2" "shots/$1.xml" 2>/dev/null; then adb exec-out screencap -p > "shots/$1.png"; return 0; fi
     sleep 2
   done
