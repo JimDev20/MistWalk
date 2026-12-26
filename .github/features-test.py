@@ -144,6 +144,8 @@ def main():
     tap(scroll_to('text="Save this area"'))
     n = wait('android:id/button1|text="OK"')
     shot('name-area')
+    if not find('text="Area 1"'):
+        raise SystemExit('RESULT the suggested name is missing')
     t0 = time.time()
     tap(n)
     wait('Delete Area 1', 240)
@@ -160,6 +162,11 @@ def main():
 
     # 4. Files through Android's share window.
     share('Export backup', 'backup')
+    tap(scroll_to('text="Restore backup"'))
+    wait_top('documentsui|chooser|resolver')
+    shell('input keyevent 4')
+    wait_top(re.escape(ID))
+    say('Restore backup opens the file picker')
     share('Export GPX', 'gpx')
     shell('input keyevent 4')
     time.sleep(1)

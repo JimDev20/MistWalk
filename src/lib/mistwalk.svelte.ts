@@ -2832,11 +2832,10 @@ class MistWalk {
 	async saveThisArea(): Promise<void> {
 		const view = this.map?.bounds;
 		if (!view || this.state.areas.saving) return;
-		const name = window
-			.prompt('Name this area:', `Area ${this.state.areas.list.length + 1}`)
-			?.trim()
-			.slice(0, 40);
-		if (!name) return;
+		const suggestion = `Area ${this.state.areas.list.length + 1}`;
+		const answer = window.prompt('Name this area:', suggestion);
+		if (answer === null) return;
+		const name = answer.trim().slice(0, 40) || suggestion;
 		this.state.areas.saving = true;
 		this.state.areas.percent = 0;
 		try {

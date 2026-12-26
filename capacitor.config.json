@@ -3,7 +3,7 @@
 	"appName": "MistWalk",
 	"webDir": "build-apk",
 	"backgroundColor": "#070707",
-	"appendUserAgent": "MistWalk/1.0 (+https://github.com/JimDev20/MistWalk)",
+	"appendUserAgent": "MistWalk/1.1 (+https://github.com/JimDev20/MistWalk)",
 	"android": { "allowMixedContent": false },
 	"plugins": { "SystemBars": { "style": "DARK" } }
 }

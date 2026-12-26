@@ -73,7 +73,7 @@
 		</div>
 	</div>
 	<div class="onboarding-footer">
-		<span>{isApk ? 'MistWalk for Android 1.0' : 'MistWalk / Build 2.0'}</span>
+		<span>{isApk ? 'MistWalk for Android 1.1' : 'MistWalk / Build 2.0'}</span>
 		<span class="mono">12 m tiles, GPS verified, local save</span>
 	</div>
 </section>
