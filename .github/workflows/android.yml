@@ -34,7 +34,7 @@ jobs:
           trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
           printf %s "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_FILE"
           chmod +x gradlew
-          ./gradlew testReleaseUnitTest assembleRelease
+          ./gradlew :app:testDebugUnitTest assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ../mistwalk.apk
           VERSION_CODE=999999 ./gradlew assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ../next.apk
