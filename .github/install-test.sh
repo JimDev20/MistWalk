@@ -52,14 +52,23 @@ adb shell pm grant "$ID" android.permission.ACCESS_FINE_LOCATION
 adb shell pm grant "$ID" android.permission.ACCESS_COARSE_LOCATION
 adb shell pm grant "$ID" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 adb shell settings put secure location_mode 3 || true
-adb shell svc wifi disable; adb shell svc data disable; sleep 3
-if adb shell ping -c1 -W2 8.8.8.8 >/dev/null 2>&1; then echo "RESULT still online"; exit 1; fi
+adb shell cmd connectivity airplane-mode enable || true
+adb shell svc wifi disable; adb shell svc data disable
+# A failed ping proves nothing on an emulator, so ask Android itself.
+for n in $(seq 15); do
+  if adb shell dumpsys connectivity | grep -q 'Active default network: none'; then echo "RESULT no network, confirmed by Android"; break; fi
+  [ "$n" = 15 ] && { echo "RESULT still online"; exit 1; }
+  sleep 2
+done
 adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
 adb logcat -c
 adb shell am start -W -n "$ID/.MainActivity"
-look open-offline 'Enable live GPS'; echo "RESULT opens with no network"
+# The WebView of the Android 12 test phone often reports only the window title. Then the button's known place is used,
+# and the tile count below proves that the app really started.
+look open-offline 'Enable live GPS|MistWalk: walk to uncover'; sleep 8; look open-offline 'Enable live GPS|MistWalk: walk to uncover'; echo "RESULT opens with no network"
 walk & WALKER=$!
-tap open-offline 'Enable live GPS'
+if grep -q 'Enable live GPS' shots/open-offline.xml; then tap open-offline 'Enable live GPS'
+else echo "RESULT button not reported, tapping its known place"; adb shell input tap 160 391; fi
 look walking '[0-9] tiles revealed'; sleep 15; look walking '[0-9] tiles revealed'
 A=$(tiles walking); echo "RESULT walking with the screen on: $A tiles"
 adb shell dumpsys activity services "$ID" | grep -q 'isForeground=true'; echo "RESULT the tracking service is on"
