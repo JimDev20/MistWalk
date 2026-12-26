@@ -1,5 +1,6 @@
 /* MistWalk core — pure, testable geography, walking gate, and progress logic. */
 
+import { SpeedMeter, type Motion } from './speed.ts';
 import type {
 	ActiveSession,
 	ArchivedSession,
@@ -239,7 +240,12 @@ export function normalizeFix(input: FixInput | null | undefined): NormalizedFix 
 	const speed = rawSpeed !== null && rawSpeed >= 0 && rawSpeed < 120 ? rawSpeed : null;
 	const rawHeading = readFiniteNumber(input.heading);
 	const heading = rawHeading !== null && rawHeading >= 0 && rawHeading < 360 ? rawHeading : null;
-	return { lat, lng, accuracy, t, speed, heading };
+	const rawSpeedAccuracy = readFiniteNumber(input.speedAccuracy);
+	const speedAccuracy =
+		rawSpeedAccuracy !== null && rawSpeedAccuracy > 0 && rawSpeedAccuracy < 50
+			? rawSpeedAccuracy
+			: null;
+	return { lat, lng, accuracy, t, speed, speedAccuracy, heading };
 }
 
 /**
@@ -282,6 +288,7 @@ export class WalkGate {
 	history: NormalizedFix[];
 	fastFixes: number;
 	vehicleFixes: number;
+	meter = new SpeedMeter();
 
 	constructor({
 		limit = WALK_LIMIT_MPS,
@@ -310,6 +317,7 @@ export class WalkGate {
 	}
 
 	reset() {
+		this.meter.reset();
 		this.lastFix = null;
 		this.lastUnlockFix = null;
 		this.vehicleUntil = 0;
@@ -325,6 +333,7 @@ export class WalkGate {
 	reanchor() {
 		// Start clean. The next fix is treated as a first fix and can only unlock
 		// the tile it lands in — never a corridor from the old location.
+		this.meter.reset();
 		this.lastFix = null;
 		this.lastUnlockFix = null;
 		this.vehicleUntil = 0;
@@ -390,6 +399,11 @@ export class WalkGate {
 
 	evaluate(input: FixInput): Verdict {
 		const fix = normalizeFix(input);
+		const motion = fix ? this.meter.update(fix) : undefined;
+		return { ...this.judge(fix, motion), motion };
+	}
+
+	private judge(fix: NormalizedFix | null, motion?: Motion): Verdict {
 		if (!fix) {
 			return {
 				unlock: false,
@@ -575,7 +589,15 @@ export class WalkGate {
 
 		// One isolated quick fix can be GPS jitter. Block that fix from unlocking
 		// but stay silent: no vehicle lockout and no false "too fast" warning.
-		if (accuracyOk && dt >= 0.5 && rawSpeed > this.limit) {
+		// When the chip itself measured walking pace, a small hop is only position error and the walk goes on.
+		const onlyNoise =
+			fix.speed !== null &&
+			motion !== undefined &&
+			motion.known &&
+			motion.speed <= this.limit &&
+			fix.speed <= this.limit &&
+			distance <= this.limit * dt + Math.min(10, fix.accuracy ?? 0);
+		if (accuracyOk && dt >= 0.5 && rawSpeed > this.limit && !onlyNoise) {
 			this.lastFix = fix;
 			this.lastUnlockFix = fix;
 			this.lastReason = 'speed-spike';

@@ -36,9 +36,9 @@ export const tracker = registerPlugin<WalkTracker>('WalkTracker', {
 	web: () => (globalThis as { walkTrackerTest?: WalkTracker }).walkTrackerTest
 });
 
-/** Turns one stored line "time,lat,lng,accuracy,speed,bearing" into a browser-style GPS fix. */
+/** Turns one stored line "time,lat,lng,accuracy,speed,bearing,speedAccuracy" into a browser-style GPS fix. */
 export function parsePoint(row: string): GeolocationPosition | null {
-	const [t, latitude, longitude, accuracy, speed, heading] = row.split(',').map(Number);
+	const [t, latitude, longitude, accuracy, speed, heading, speedAccuracy] = row.split(',').map(Number);
 	if (![t, latitude, longitude].every(Number.isFinite)) return null;
 	return {
 		timestamp: t,
@@ -47,11 +47,12 @@ export function parsePoint(row: string): GeolocationPosition | null {
 			longitude,
 			accuracy: Number.isFinite(accuracy) ? accuracy : 999,
 			speed: speed >= 0 ? speed : null,
+			speedAccuracy: speedAccuracy > 0 ? speedAccuracy : null,
 			heading: heading >= 0 ? heading : null,
 			altitude: null,
 			altitudeAccuracy: null
 		}
-	} as GeolocationPosition;
+	} as unknown as GeolocationPosition;
 }
 
 export function trackerErrorText(code: unknown): { message: string; page: 'app' | 'location' } {

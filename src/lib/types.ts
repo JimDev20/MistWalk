@@ -1,3 +1,5 @@
+import type { Motion } from './speed.ts';
+
 export type ProfileName = 'live' | 'demo';
 export type Units = 'metric' | 'imperial';
 export type MapProvider = 'osm' | 'google';
@@ -82,6 +84,8 @@ export interface NormalizedFix {
 	accuracy: number | null;
 	t: number;
 	speed: number | null;
+	/** How far off the chip thinks its speed is, in m/s. */
+	speedAccuracy?: number | null;
 	heading: number | null;
 }
 
@@ -91,10 +95,13 @@ export interface FixInput {
 	accuracy?: unknown;
 	t?: unknown;
 	speed?: unknown;
+	speedAccuracy?: unknown;
 	heading?: unknown;
 }
 
 export interface Verdict {
+	/** Smoothed speed and metres since the last fix, whatever the way of moving. */
+	motion?: Motion;
 	unlock: boolean;
 	walking: boolean;
 	reason: string;

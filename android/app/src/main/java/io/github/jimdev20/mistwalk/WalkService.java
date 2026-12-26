@@ -101,13 +101,14 @@ public class WalkService extends Service implements LocationListener {
         if (age > 60_000) return;
         String csv = String.format(
             Locale.US,
-            "%d,%.7f,%.7f,%.1f,%.2f,%.1f",
+            "%d,%.7f,%.7f,%.1f,%.2f,%.1f,%.2f",
             System.currentTimeMillis() - age,
             location.getLatitude(),
             location.getLongitude(),
             location.hasAccuracy() ? location.getAccuracy() : 999f,
             location.hasSpeed() ? location.getSpeed() : -1f,
-            location.hasBearing() ? location.getBearing() : -1f
+            location.hasBearing() ? location.getBearing() : -1f,
+            location.hasSpeedAccuracy() ? location.getSpeedAccuracyMetersPerSecond() : -1f
         );
         if (!TrackLog.get(this).add(csv)) {
             stopReason = "full";

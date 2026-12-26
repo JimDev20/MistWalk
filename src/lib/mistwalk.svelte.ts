@@ -979,6 +979,9 @@ class MistWalk {
 		const ui = this.state.ui;
 		ui.walkTime = formatClock(this.sessionElapsed());
 		ui.walkDistance = formatDistance(this.state.session.distance, this.state.settings.units);
+		// Without a fresh fix the last speed is no longer true.
+		if (this.state.profile === 'live' && Date.now() - this.lastFixAt > 10_000)
+			this.state.session.speed = 0;
 		ui.walkSpeed = formatSpeed(this.state.session.speed || 0, this.state.settings.units);
 		ui.walkUnlocks = String(this.state.session.unlocks);
 		ui.walkLive =
@@ -1448,6 +1451,7 @@ class MistWalk {
 			lng: coords.longitude,
 			accuracy: coords.accuracy,
 			speed: coords.speed,
+			speedAccuracy: (coords as { speedAccuracy?: number | null }).speedAccuracy,
 			heading: coords.heading,
 			t: position.timestamp || Date.now()
 		});
@@ -1522,6 +1526,9 @@ class MistWalk {
 
 		const verdict = this.gate.evaluate(fix);
 		const session = this.state.session;
+		// Real GPS: speed and metres come from the speed meter. The gate only decides whether they count.
+		if (source === 'gps' && verdict.motion)
+			verdict.distance = verdict.walking && verdict.accuracyOk ? verdict.motion.moved : 0;
 
 		if (session && verdict.walking && (verdict.unlock || verdict.distance > 0)) {
 			appendSessionPoint(session, fix, fix.t);
@@ -1632,7 +1639,8 @@ class MistWalk {
 		if (this.map) this.state.progress.last.zoom = this.map.zoom;
 
 		if (session) {
-			if (verdict.distance > 0) session.speed = verdict.speed || 0;
+			if (source === 'gps' && verdict.motion) session.speed = verdict.motion.speed;
+			else if (verdict.distance > 0) session.speed = verdict.speed || 0;
 			else if (verdict.walking && verdict.reason === 'stationary') session.speed = 0;
 		}
 
