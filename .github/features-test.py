@@ -148,12 +148,17 @@ def main():
         raise SystemExit('RESULT the suggested name is missing')
     t0 = time.time()
     tap(n)
-    # The list of what is on the screen can be out of date; a small scroll refreshes it.
+    # The list of what is on the screen can be out of date. Leaving the app and coming back refreshes it.
+    tries = 0
     while not find('Delete Area 1'):
         if time.time() - t0 > 200:
             raise SystemExit('RESULT the area was not saved')
-        shell('input swipe 160 470 160 430 300')
-        shell('input swipe 160 430 160 470 300')
+        tries += 1
+        if tries % 6 == 0:
+            shell('input keyevent 3')
+            time.sleep(2)
+            shell(f'am start -W -n {ID}/.MainActivity')
+        time.sleep(2)
     say(f'area saved in {time.time() - t0:.0f} s')
     shot('area-saved')
 
