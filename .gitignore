@@ -10,9 +10,20 @@ node_modules/
 .wrangler
 /.svelte-kit
 /build
+/build-apk
+/e2e/shots
 /dist
 /coverage
 *.tsbuildinfo
+
+# Android
+android/app/build
+android/build
+android/.gradle
+android/local.properties
+android/app/src/main/assets/public
+/shots
+*.apk
 
 # Logs
 *.log

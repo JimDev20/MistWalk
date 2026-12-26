@@ -48,6 +48,7 @@ describe('settings normalization', () => {
 		).toEqual({
 			provider: 'google',
 			basemap: 'cyclosm',
+			mapStyle: 'liberty',
 			googleKey: 'abc123',
 			units: 'imperial',
 			sound: false,

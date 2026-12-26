@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { app } from '#lib/mistwalk.svelte.ts';
+	import { isApk } from '#lib/native.ts';
 </script>
 
 <section
@@ -31,6 +32,8 @@
 			<p class="micro-note">
 				{#if app.state.cloud.configured}
 					Approved account. Your map syncs privately across devices.
+				{:else if isApk}
+					No account. Everything stays on this phone.
 				{:else}
 					Local-first. No account required. Cloud backup is optional.
 				{/if}
@@ -70,7 +73,7 @@
 		</div>
 	</div>
 	<div class="onboarding-footer">
-		<span>MistWalk / Build 2.0</span>
+		<span>{isApk ? 'MistWalk for Android 1.0' : 'MistWalk / Build 2.0'}</span>
 		<span class="mono">12 m tiles, GPS verified, local save</span>
 	</div>
 </section>

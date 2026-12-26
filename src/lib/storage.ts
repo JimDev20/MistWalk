@@ -1,6 +1,7 @@
 /* MistWalk storage — local-only, dual-written to localStorage + IndexedDB. */
 
 import { createProgress, migrateProgress } from './core.ts';
+import { isApk } from './native.ts';
 import type {
 	BackupFile,
 	ImportedBackup,
@@ -22,11 +23,13 @@ const MEMBER_KEY = `${LS_PREFIX}:member:v1`;
 export const DEFAULT_SETTINGS = Object.freeze({
 	provider: 'osm',
 	basemap: 'osm',
+	mapStyle: 'liberty',
 	googleKey: '',
 	units: 'metric',
 	sound: true,
 	haptics: true,
-	wakeLock: true,
+	// The Android app tracks with the screen off, so it does not need to stay lit.
+	wakeLock: !isApk,
 	showGrid: true,
 	showFavorites: true,
 	theme: 'night',
@@ -57,9 +60,11 @@ export function normalizeSettings(raw: unknown): Settings {
 	const source = asRecord(raw);
 	const defaults = DEFAULT_SETTINGS;
 	return {
-		provider: source.provider === 'google' ? 'google' : 'osm',
+		provider: source.provider === 'google' && !isApk ? 'google' : 'osm',
 		basemap: readBasemap(source.basemap),
-		googleKey: typeof source.googleKey === 'string' ? source.googleKey.trim() : '',
+		mapStyle:
+			source.mapStyle === 'bright' || source.mapStyle === 'dark' ? source.mapStyle : 'liberty',
+		googleKey: typeof source.googleKey === 'string' && !isApk ? source.googleKey.trim() : '',
 		units: source.units === 'imperial' ? 'imperial' : 'metric',
 		sound: readBoolean(source.sound, defaults.sound),
 		haptics: readBoolean(source.haptics, defaults.haptics),

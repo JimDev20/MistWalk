@@ -46,6 +46,17 @@ import {
 	writeImported
 } from './storage.ts';
 import { FogRenderer } from './fog.ts';
+import {
+	handleBackButton,
+	isApk,
+	parsePoint,
+	shareFile,
+	shareLink,
+	tracker,
+	trackerErrorText,
+	WEBSITE
+} from './native.ts';
+import { deleteArea, saveArea, savedAreas, tidyMapFiles, type SavedArea } from './map-cache.ts';
 import type {
 	Achievement,
 	ArchivedSession,
@@ -53,6 +64,7 @@ import type {
 	FixInput,
 	ImportedBackup,
 	MapEngine,
+	MapStyle,
 	MemberRecord,
 	MemberStatus,
 	PathPoint,
@@ -100,9 +112,17 @@ const OSM_ATTRIBUTION = [
 	{ text: '© OpenStreetMap contributors', href: 'https://www.openstreetmap.org/copyright' }
 ];
 const GOOGLE_ATTRIBUTION = [{ text: 'Map data © Google', href: 'https://maps.google.com' }];
-const ATTRIBUTION_FALLBACK = OSM_ATTRIBUTION;
+const FREE_ATTRIBUTION = [
+	{ text: 'OpenFreeMap', href: 'https://openfreemap.org' },
+	{ text: '© OpenMapTiles', href: 'https://www.openmaptiles.org/' },
+	{ text: 'Data from OpenStreetMap', href: 'https://www.openstreetmap.org/copyright' }
+];
+const ATTRIBUTION_FALLBACK = isApk ? FREE_ATTRIBUTION : OSM_ATTRIBUTION;
+/** Stands in for a browser watch id while the Android service does the tracking. */
+const NATIVE_WATCH = -1;
 
 function osmAttribution(basemap: string) {
+	if (isApk) return FREE_ATTRIBUTION;
 	const parts = [...OSM_ATTRIBUTION];
 	if (basemap === 'osmfr') parts.push({ text: 'OSM France', href: 'https://openstreetmap.fr/' });
 	else if (basemap === 'cyclosm') parts.push({ text: 'CyclOSM', href: 'https://www.cyclosm.org/' });
@@ -217,6 +237,7 @@ class MistWalk {
 		settings: {
 			provider: 'osm',
 			basemap: 'osm',
+			mapStyle: 'liberty',
 			googleKey: '',
 			units: 'metric',
 			sound: true,
@@ -257,7 +278,8 @@ class MistWalk {
 		toasts: [],
 		flash: { active: false, x: 50, y: 50 },
 		search: { results: [], loading: false, error: '', query: '' },
-		gps: { message: '', accuracy: null, ageMs: null, quality: 'idle' },
+		gps: { message: '', accuracy: null, ageMs: null, quality: 'idle', page: 'app' },
+		areas: { list: [], saving: false, percent: 0 },
 		sessions: [],
 		notes: [],
 		places: [],
@@ -300,6 +322,13 @@ class MistWalk {
 	resizeHandler: (() => void) | null = null;
 	gate = new WalkGate();
 	watchId: number | null = null;
+	/** True while a pile of waiting GPS points is worked through: no toasts, sounds or redraws. */
+	quiet = false;
+	nativeSeq = 0;
+	nativeSavedAt = 0;
+	nativeDraining: Promise<void> | null = null;
+	nativeAgain = false;
+	screenAwake = false;
 	saveTimer: ReturnType<typeof setTimeout> | null = null;
 	unlockToastTimer: ReturnType<typeof setTimeout> | null = null;
 	pendingUnlocks = 0;
@@ -312,6 +341,8 @@ class MistWalk {
 	lastFastToast = 0;
 	lastSearchAt = 0;
 	searchAbort: AbortController | null = null;
+	/** Nominatim asks apps not to repeat a search they already have the answer to. */
+	searchCache = new Map<string, SearchResult[]>();
 	permissionStatus: PermissionStatus | null = null;
 	permissionChangeHandler: (() => void) | null = null;
 	recent = new Map<string, number>();
@@ -387,6 +418,7 @@ class MistWalk {
 		}
 
 		this.bindWindowEvents();
+		if (isApk) this.bindNative();
 		this.setupServiceWorker();
 		this.exposeDebugApi();
 		void this.requestPersistentStorage();
@@ -529,8 +561,11 @@ class MistWalk {
 				this.map = engine;
 				this.state.provider = 'google';
 			} else {
-				const { OsmMap } = await import('./map-osm.ts');
-				engine = new OsmMap(common);
+				engine = isApk ? await this.createFreeMap(common) : null;
+				if (!engine) {
+					const { OsmMap } = await import('./map-osm.ts');
+					engine = new OsmMap({ ...common, tiles: !isApk });
+				}
 				await withTimeout(ready.promise, 6000, 'The free map took too long to start.');
 				this.map = engine;
 				this.state.provider = 'osm';
@@ -577,6 +612,33 @@ class MistWalk {
 		}
 	}
 
+	/** The app's own map. If this phone cannot draw it, the mist still works on a plain background. */
+	async createFreeMap(common: {
+		container: HTMLElement;
+		fogHost: HTMLElement;
+		center: { lat: number; lng: number };
+		zoom: number;
+		onReady: () => void;
+		onViewChange: () => void;
+		onUserDrag: () => void;
+		onTileError: () => void;
+		onClick: (lat: number, lng: number) => void;
+	}): Promise<MapEngine | null> {
+		try {
+			const { FreeMap } = await import('./map-free.ts');
+			return await FreeMap.create({ ...common, mapStyle: this.state.settings.mapStyle });
+		} catch (err) {
+			console.error('MistWalk could not draw the map', err);
+			if (this.mapContainer) this.mapContainer.innerHTML = '';
+			this.toast(
+				'This phone cannot draw the map. Walking still counts. Updating Android System WebView may help.',
+				'warn',
+				8000
+			);
+			return null;
+		}
+	}
+
 	async onGoogleAuthFailure() {
 		if (this.state.provider !== 'google' || this.googleFailureHandled) return;
 		this.googleFailureHandled = true;
@@ -612,6 +674,7 @@ class MistWalk {
 	}
 
 	scheduleRender() {
+		if (this.quiet) return;
 		if (this.renderQueued) return;
 		this.renderQueued = true;
 		requestAnimationFrame(() => {
@@ -662,6 +725,7 @@ class MistWalk {
 	}
 
 	startPulseLoop() {
+		if (this.quiet) return;
 		if (this.pulseRaf) return;
 		const frame = () => {
 			if (!this.state.progress) {
@@ -681,6 +745,7 @@ class MistWalk {
 	/* ------------------------------------------------------------------ */
 
 	toast(message: string, kind = 'info', duration = 3400): void {
+		if (this.quiet) return;
 		if (!message) return;
 		const id = ++this.toastId;
 		this.state.toasts.push({ id, message, kind, leaving: false });
@@ -700,6 +765,7 @@ class MistWalk {
 	}
 
 	playUnlockSound() {
+		if (this.quiet) return;
 		if (!this.state.settings.sound || !this.userGesture) return;
 		try {
 			const AudioCtx =
@@ -728,6 +794,7 @@ class MistWalk {
 	}
 
 	haptic() {
+		if (this.quiet) return;
 		if (!this.state.settings.haptics || !this.userGesture) return;
 		try {
 			navigator.vibrate?.(18);
@@ -737,6 +804,7 @@ class MistWalk {
 	}
 
 	flashUnlock() {
+		if (this.quiet) return;
 		let x = 50;
 		let y = 50;
 		if (this.state.current && this.map) {
@@ -823,6 +891,7 @@ class MistWalk {
 	}
 
 	refreshProgress() {
+		if (this.quiet) return;
 		if (!this.state.progress) return;
 		const stats = progressStats(this.state.progress);
 		this.state.stats = stats;
@@ -905,6 +974,7 @@ class MistWalk {
 	}
 
 	refreshSession() {
+		if (this.quiet) return;
 		if (!this.state.session) return;
 		const ui = this.state.ui;
 		ui.walkTime = formatClock(this.sessionElapsed());
@@ -918,6 +988,7 @@ class MistWalk {
 	}
 
 	refreshPosition() {
+		if (this.quiet) return;
 		const ui = this.state.ui;
 		const current = this.state.current;
 		if (current) {
@@ -1015,6 +1086,7 @@ class MistWalk {
 	}
 
 	refreshWalkButton() {
+		if (this.quiet) return;
 		const ui = this.state.ui;
 		if (this.state.profile === 'demo') {
 			const walking = Boolean(this.state.sim.target) && !this.state.sim.paused;
@@ -1077,6 +1149,16 @@ class MistWalk {
 	async maybeAutoStartLive() {
 		if (this.state.profile !== 'live') return;
 		if (this.liveAccessBlocked()) return;
+		if (isApk) {
+			if (await this.resumeNative()) return;
+			const { allowed } = await tracker.status();
+			if (allowed && this.state.settings.autoTrack) await this.startLiveTracking();
+			else {
+				this.state.tracking = 'idle';
+				this.refreshStatus();
+			}
+			return;
+		}
 		if (!navigator.geolocation) {
 			this.state.tracking = 'error';
 			this.refreshStatus();
@@ -1146,7 +1228,7 @@ class MistWalk {
 			if (userInitiated) this.noteAccessRequired();
 			return;
 		}
-		if (!navigator.geolocation) {
+		if (!isApk && !navigator.geolocation) {
 			this.state.tracking = 'error';
 			this.refreshStatus();
 			this.toast('This browser does not support GPS.', 'error', 5000);
@@ -1166,6 +1248,10 @@ class MistWalk {
 		this.setStatus('locating', 'Locating', 'Waiting for GPS');
 		if (userInitiated) this.resumeSession();
 		if (this.state.current) this.gate.reanchor();
+		if (isApk) {
+			await this.startNative(userInitiated);
+			return;
+		}
 
 		try {
 			this.watchId = navigator.geolocation.watchPosition(
@@ -1184,7 +1270,8 @@ class MistWalk {
 	stopLiveTracking({ pause = true } = {}) {
 		if (this.watchId !== null) {
 			try {
-				navigator.geolocation.clearWatch(this.watchId);
+				if (isApk) void tracker.stop();
+				else navigator.geolocation.clearWatch(this.watchId);
 			} catch {
 				/* ignore */
 			}
@@ -1201,6 +1288,156 @@ class MistWalk {
 		} else if (['live', 'locating', 'paused'].includes(this.state.tracking)) {
 			this.state.tracking = 'idle';
 		}
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Android: tracking with the screen off                               */
+	/* ------------------------------------------------------------------ */
+
+	bindNative(): void {
+		void tracker.addListener('point', () => void this.drainNative());
+		void tracker.addListener('stopped', () => {
+			if (this.watchId !== null && !document.hidden) void this.resumeNative();
+		});
+		void tracker.addListener('provider', ({ on }) => {
+			if (this.watchId === null) return;
+			if (on) this.toast('Location is back on.', 'success', 3000);
+			else {
+				this.setStatus('weak', 'Location off', 'Turn it on to continue');
+				this.toast(
+					'Location was turned off on this phone. Turn it on to keep clearing mist.',
+					'warn',
+					6000
+				);
+			}
+		});
+		void handleBackButton(() => this.goBack());
+		void this.refreshAreas();
+		void tidyMapFiles().catch((err) => console.warn('Map files were not tidied', err));
+	}
+
+	/** Android's Back button. Returns false when there was nothing to close. */
+	goBack(): boolean {
+		if (this.state.modal) this.closeAllModals();
+		else if (this.state.placePick) this.togglePlacePick();
+		else if (this.state.replay) this.stopReplay();
+		else return false;
+		return true;
+	}
+
+	async startNative(ask: boolean): Promise<void> {
+		this.watchId = NATIVE_WATCH;
+		try {
+			await tracker.start({ ask });
+			// Paused while Android was still asking for permission.
+			if (this.watchId === null) await tracker.stop();
+		} catch (err) {
+			this.watchId = null;
+			const { message, page } = trackerErrorText((err as { code?: string })?.code);
+			this.state.gps.page = page;
+			this.state.tracking = ask ? 'error' : 'idle';
+			this.refreshStatus();
+			this.refreshWalkButton();
+			if (ask) this.showGpsError(message);
+		}
+	}
+
+	/**
+	 * Picks up a walk that went on while the app was hidden or closed. Returns true when there was one,
+	 * also when it was stopped from the notification.
+	 */
+	async resumeNative(): Promise<boolean> {
+		if (!isApk || this.state.profile !== 'live') return false;
+		const status = await tracker.status();
+		if (!status.running && !status.pending) {
+			if (this.watchId === null) return false;
+			this.nativeStopped();
+			return true;
+		}
+		if (this.watchId === null) {
+			this.watchId = NATIVE_WATCH;
+			this.state.tracking = 'locating';
+			this.state.follow = true;
+			this.refreshFollow();
+			this.refreshWalkButton();
+			this.setStatus('locating', 'Locating', 'Waiting for GPS');
+		}
+		await this.drainNative();
+		if (!status.running && this.watchId !== null) this.nativeStopped();
+		return true;
+	}
+
+	nativeStopped(): void {
+		this.saveNow();
+		void tracker.saved({ seq: this.nativeSeq });
+		this.finalizeSession();
+		this.watchId = null;
+		this.releaseWakeLock();
+		this.state.tracking = 'paused';
+		this.pauseSession();
+		this.refreshWalkButton();
+		this.refreshStatus();
+		this.toast('Tracking stopped. Your tiles are safe.', 'info', 3200);
+	}
+
+	/** Reads the points stored by the Android service. While the app is hidden they simply wait. */
+	drainNative(): Promise<void> {
+		this.nativeAgain = true;
+		this.nativeDraining ??= (async () => {
+			try {
+				while (this.nativeAgain) {
+					this.nativeAgain = false;
+					await this.readNative();
+				}
+			} catch (err) {
+				console.error('MistWalk could not read the walk', err);
+			} finally {
+				this.nativeDraining = null;
+			}
+		})();
+		return this.nativeDraining;
+	}
+
+	async readNative(): Promise<void> {
+		let away = false;
+		while (!document.hidden && this.state.profile === 'live' && this.watchId !== null) {
+			const { rows, seq } = await tracker.read({ after: this.nativeSeq, limit: 300 });
+			if (!rows.length || this.watchId === null) break;
+			this.nativeSeq = seq;
+			this.quiet = rows.length > 5;
+			away ||= this.quiet;
+			try {
+				for (const row of rows) {
+					const position = parsePoint(row);
+					if (!position) continue;
+					const session = this.state.session;
+					if (session && !session.distance && position.timestamp < session.startedAt)
+						session.startedAt = position.timestamp;
+					this.onGeoFix(position);
+				}
+			} finally {
+				this.quiet = false;
+			}
+			if (away || Date.now() - this.nativeSavedAt > 10_000) {
+				this.nativeSavedAt = Date.now();
+				this.saveNow();
+				await tracker.saved({ seq });
+			}
+			if (away) {
+				this.refreshAll();
+				// Let the screen draw between the pieces of a long walk.
+				await new Promise((resolve) => setTimeout(resolve));
+			}
+		}
+		if (away) {
+			this.pulses = [];
+			this.followCurrent(true);
+			this.scheduleRender();
+		}
+	}
+
+	openPhoneSettings(page: 'app' | 'location'): void {
+		void tracker.openSettings({ page });
 	}
 
 	onGeoFix(position: GeolocationPosition): void {
@@ -1424,6 +1661,7 @@ class MistWalk {
 	/* ------------------------------------------------------------------ */
 
 	followCurrent(force = false) {
+		if (this.quiet) return;
 		if (!this.map || !this.state.follow) return;
 		const point = this.state.current || this.state.sim.position;
 		if (!point) return;
@@ -2181,6 +2419,7 @@ class MistWalk {
 	/* ------------------------------------------------------------------ */
 
 	scheduleSave(delay = 700) {
+		if (this.quiet) return;
 		if (this.saveTimer) clearTimeout(this.saveTimer);
 		this.saveTimer = setTimeout(() => {
 			this.saveTimer = null;
@@ -2252,6 +2491,12 @@ class MistWalk {
 	/* ------------------------------------------------------------------ */
 
 	async acquireWakeLock() {
+		if (isApk) {
+			if (!this.state.settings.wakeLock || this.screenAwake) return;
+			this.screenAwake = true;
+			void tracker.keepAwake({ on: true });
+			return;
+		}
 		if (!this.state.settings.wakeLock || !navigator.wakeLock || this.wakeLock) return;
 		try {
 			this.wakeLock = await navigator.wakeLock.request('screen');
@@ -2264,6 +2509,11 @@ class MistWalk {
 	}
 
 	releaseWakeLock() {
+		if (isApk) {
+			if (this.screenAwake) void tracker.keepAwake({ on: false });
+			this.screenAwake = false;
+			return;
+		}
 		try {
 			this.wakeLock?.release();
 		} catch {
@@ -2276,6 +2526,11 @@ class MistWalk {
 		if (document.hidden) {
 			this.hiddenAt = Date.now();
 			this.saveNow();
+			if (isApk && this.watchId !== null) {
+				// The Android service keeps tracking, so the walk stays open.
+				void tracker.saved({ seq: this.nativeSeq });
+				return;
+			}
 			if (this.canAutoSync()) void this.flushCloudUpload();
 			this.releaseWakeLock();
 			if (this.hideFinalizeTimer) clearTimeout(this.hideFinalizeTimer);
@@ -2289,7 +2544,8 @@ class MistWalk {
 				this.hideFinalizeTimer = null;
 			}
 			if (this.state.session?.archived) this.newSession();
-			if (this.hiddenAt && Date.now() - this.hiddenAt > 60_000) {
+			if (isApk && this.watchId !== null) void this.resumeNative();
+			else if (this.hiddenAt && Date.now() - this.hiddenAt > 60_000) {
 				this.gate.reanchor();
 				this.hasCentered = false;
 			}
@@ -2395,8 +2651,16 @@ class MistWalk {
 		const target = suggestedChallengeTarget(this.state.stats, this.state.stats?.level);
 		const title = `Reveal ${target.toLocaleString()} tiles`;
 		const challenge = { target, title, metric: 'cellCount' };
-		const url = buildChallengeUrl(window.location.href, challenge);
+		const url = buildChallengeUrl(isApk ? WEBSITE : window.location.href, challenge);
 		this.state.challenge = challenge;
+		if (isApk) {
+			try {
+				await shareLink(`MistWalk challenge: ${title}`, url);
+			} catch {
+				window.prompt('Copy this challenge link:', url);
+			}
+			return;
+		}
 		try {
 			await navigator.clipboard.writeText(url);
 			window.history.replaceState(null, '', url);
@@ -2544,6 +2808,70 @@ class MistWalk {
 		this.scheduleRender();
 	}
 
+	setMapStyle(name: string): void {
+		const style: MapStyle = name === 'bright' || name === 'dark' ? name : 'liberty';
+		this.state.settings.mapStyle = style;
+		saveSettings(this.state.settings);
+		void this.map?.setMapStyle?.(style);
+		this.refreshProvider();
+	}
+
+	async refreshAreas(): Promise<void> {
+		try {
+			this.state.areas.list = (await savedAreas()).map(({ id, name, bytes, bounds }) => ({
+				id,
+				name,
+				bytes,
+				bounds
+			}));
+		} catch (err) {
+			console.warn('Saved maps could not be listed', err);
+		}
+	}
+
+	async saveThisArea(): Promise<void> {
+		const view = this.map?.bounds;
+		if (!view || this.state.areas.saving) return;
+		const name = window
+			.prompt('Name this area:', `Area ${this.state.areas.list.length + 1}`)
+			?.trim()
+			.slice(0, 40);
+		if (!name) return;
+		this.state.areas.saving = true;
+		this.state.areas.percent = 0;
+		try {
+			await saveArea(name, view, (percent) => (this.state.areas.percent = percent));
+			this.toast(`${name} is saved. Its map now works without internet.`, 'success', 4200);
+		} catch (err) {
+			const offline = !navigator.onLine || errorName(err) === 'TypeError';
+			this.toast(
+				offline
+					? 'The area was not saved. Check your internet and try again.'
+					: errorMessage(err) || 'The area was not saved.',
+				'error',
+				6000
+			);
+		} finally {
+			this.state.areas.saving = false;
+			await this.refreshAreas();
+		}
+	}
+
+	showArea(id: string): void {
+		const area = this.state.areas.list.find((item: SavedArea) => item.id === id);
+		if (!area || !this.map) return;
+		this.closeAllModals();
+		this.setFollow(false);
+		this.map.fitBounds(area.bounds, 24);
+	}
+
+	async removeArea(id: string): Promise<void> {
+		const area = this.state.areas.list.find((item: SavedArea) => item.id === id);
+		if (!area || !window.confirm(`Delete the saved map "${area.name}"? Your tiles stay.`)) return;
+		await deleteArea(id);
+		await this.refreshAreas();
+	}
+
 	saveGoogleKey(key: string): void {
 		const value = String(key || '').trim();
 		if (value.length < 20) {
@@ -2585,21 +2913,25 @@ class MistWalk {
 			this.state.profiles.demo,
 			this.state.settings
 		);
-		const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
 		const date = new Date().toISOString().slice(0, 10);
-		a.href = url;
-		a.download = `mistwalk-backup-${date}.json`;
-		document.body.appendChild(a);
-		a.click();
-		a.remove();
-		setTimeout(() => URL.revokeObjectURL(url), 4000);
-		this.toast('Backup exported. Keep it somewhere safe.', 'success', 3600);
+		void this.handOver(
+			`mistwalk-backup-${date}.json`,
+			new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+			'Backup exported. Keep it somewhere safe.'
+		);
 	}
 
-	downloadTextFile(filename: string, text: string, type: string): void {
-		const blob = new Blob([text], { type });
+	/** A download on the website, Android's share window in the app. */
+	async handOver(filename: string, blob: Blob, done: string): Promise<void> {
+		if (isApk) {
+			try {
+				if (await shareFile(filename, blob)) this.toast(done, 'success', 3600);
+			} catch (err) {
+				console.error(err);
+				this.toast('The file could not be shared. Try again.', 'error', 5000);
+			}
+			return;
+		}
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement('a');
 		a.href = url;
@@ -2608,6 +2940,7 @@ class MistWalk {
 		a.click();
 		a.remove();
 		setTimeout(() => URL.revokeObjectURL(url), 4000);
+		this.toast(done, 'success', 3600);
 	}
 
 	exportTracks(format = 'gpx') {
@@ -2620,20 +2953,20 @@ class MistWalk {
 		if (!progress) return;
 		const date = new Date().toISOString().slice(0, 10);
 		if (format === 'geojson') {
-			this.downloadTextFile(
+			void this.handOver(
 				`mistwalk-journey-${date}.geojson`,
-				JSON.stringify(buildGeoJSON(progress), null, 2),
-				'application/geo+json'
+				new Blob([JSON.stringify(buildGeoJSON(progress), null, 2)], {
+					type: 'application/geo+json'
+				}),
+				'GeoJSON exported with tracks and notes.'
 			);
-			this.toast('GeoJSON exported with tracks and notes.', 'success', 3600);
 			return;
 		}
-		this.downloadTextFile(
+		void this.handOver(
 			`mistwalk-journey-${date}.gpx`,
-			buildGpx(progress),
-			'application/gpx+xml'
+			new Blob([buildGpx(progress)], { type: 'application/gpx+xml' }),
+			'GPX track exported.'
 		);
-		this.toast('GPX track exported.', 'success', 3600);
 	}
 
 	async importTrackFile(file: File): Promise<void> {
@@ -2705,15 +3038,11 @@ class MistWalk {
 			this.toast('The share card could not be generated.', 'error', 4000);
 			return;
 		}
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = `mistwalk-card-${new Date().toISOString().slice(0, 10)}.png`;
-		document.body.appendChild(a);
-		a.click();
-		a.remove();
-		setTimeout(() => URL.revokeObjectURL(url), 4000);
-		this.toast('Share card exported as a private image.', 'success', 3600);
+		void this.handOver(
+			`mistwalk-card-${new Date().toISOString().slice(0, 10)}.png`,
+			blob,
+			'Share card exported as a private image.'
+		);
 	}
 
 	async handleImportFile(file: File): Promise<void> {
@@ -3526,6 +3855,12 @@ class MistWalk {
 			this.toast('Give the free geocoder a second between searches.', 'info', 2400);
 			return;
 		}
+		const known = this.searchCache.get(q.toLowerCase());
+		if (known) {
+			this.state.search.error = '';
+			this.state.search.results = known;
+			return;
+		}
 		this.lastSearchAt = now;
 		this.searchAbort?.abort();
 		const controller = new AbortController();
@@ -3546,6 +3881,7 @@ class MistWalk {
 			this.state.search.results = results.filter(
 				(item) => Number.isFinite(Number(item.lat)) && Number.isFinite(Number(item.lon))
 			);
+			this.searchCache.set(q.toLowerCase(), [...this.state.search.results]);
 		} catch (err) {
 			if (errorName(err) === 'AbortError') return;
 			if (this.searchAbort !== controller) return;
@@ -3586,7 +3922,7 @@ class MistWalk {
 	/* ------------------------------------------------------------------ */
 
 	setupServiceWorker() {
-		if (!('serviceWorker' in navigator)) return;
+		if (isApk || !('serviceWorker' in navigator)) return;
 		if (!/^https?:$/.test(location.protocol)) return;
 		navigator.serviceWorker
 			.register('/sw.js')

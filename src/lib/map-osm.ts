@@ -61,6 +61,7 @@ export class OsmMap {
 		center,
 		zoom = 17,
 		basemap = 'osm',
+		tiles = true,
 		onViewChange,
 		onReady,
 		onTileError,
@@ -72,6 +73,8 @@ export class OsmMap {
 		center: LatLng;
 		zoom?: number;
 		basemap?: Basemap;
+		/** False leaves the background plain, with no map server used. */
+		tiles?: boolean;
 		onViewChange?: () => void;
 		onReady?: (map: OsmMap) => void;
 		onTileError?: () => void;
@@ -111,7 +114,7 @@ export class OsmMap {
 		this.map.setView([center.lat, center.lng], zoom, { animate: false });
 
 		this.tileLayer = this.makeTileLayer(this.basemap);
-		this.tileLayer.addTo(this.map);
+		if (tiles) this.tileLayer.addTo(this.map);
 
 		this.map.on('move zoom resize', () => this.scheduleChange());
 		this.map.on('click', (event: L.LeafletMouseEvent) => {

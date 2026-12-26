@@ -2,6 +2,8 @@ export type ProfileName = 'live' | 'demo';
 export type Units = 'metric' | 'imperial';
 export type MapProvider = 'osm' | 'google';
 export type Basemap = 'osm' | 'osmfr' | 'cyclosm';
+/** Look of the OpenFreeMap map in the Android app. */
+export type MapStyle = 'liberty' | 'bright' | 'dark';
 export type TravelMode = 'walk' | 'run' | 'bike' | 'motor' | 'car';
 
 export interface LatLng {
@@ -270,6 +272,7 @@ export interface MapEngine {
 	fitBounds(bounds: CellBounds, padding?: number): void;
 	zoomBy(delta: number): void;
 	setBasemap?(name: Basemap): void;
+	setMapStyle?(name: MapStyle): Promise<void>;
 	resize?(): void;
 	destroy(): void;
 }
@@ -295,6 +298,7 @@ export interface AttributionPart {
 export interface Settings {
 	provider: MapProvider;
 	basemap: Basemap;
+	mapStyle: MapStyle;
 	googleKey: string;
 	units: Units;
 	sound: boolean;

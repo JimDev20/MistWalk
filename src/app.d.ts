@@ -3,6 +3,8 @@
 declare global {
 	const __SUPABASE_URL__: string;
 	const __SUPABASE_ANON_KEY__: string;
+	/** True only in the Android app build. */
+	const __APK__: boolean;
 
 	var google: {
 		maps: {

@@ -8,6 +8,9 @@ bun.lockb
 # Generated output
 /.svelte-kit/
 /build/
+/build-apk/
+/android/
+/src/lib/map-styles/
 /.vercel/
 /.output/
 /coverage/

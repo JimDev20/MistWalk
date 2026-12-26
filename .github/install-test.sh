@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Opens the app with no network, takes a fake walk with the screen on and then off, and updates the app.
+set -euo pipefail
+ID=io.github.jimdev20.mistwalk
+mkdir -p shots
+WALKER=
+report() {
+  local code=$?
+  if [ -n "$WALKER" ]; then kill "$WALKER" 2>/dev/null || true; fi
+  if [ "$code" -ne 0 ]; then
+    adb exec-out screencap -p > shots/failure.png || true
+    adb logcat -d > shots/failure.log || true
+    adb shell dumpsys activity services "$ID" > shots/services.txt || true
+    adb shell dumpsys location > shots/location.txt || true
+    echo "RESULT failed; app process: $(adb shell pidof "$ID" || echo none)"
+    grep -iE "FATAL EXCEPTION|ANR in|has died|MistWalk|Capacitor/Console.*(E |rror)" shots/failure.log | tail -25 || true
+  fi
+}
+trap report EXIT
+# look NAME PATTERN: waits until the screen shows the text.
+look() {
+  for _ in $(seq 20); do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml "shots/$1.xml" >/dev/null 2>&1 || true
+    if grep -qiE "$2" "shots/$1.xml" 2>/dev/null; then adb exec-out screencap -p > "shots/$1.png"; return 0; fi
+    sleep 2
+  done
+  echo "RESULT $1: \"$2\" did not appear"; return 1
+}
+tap() {
+  read -r X Y < <(python3 - "$1" "$2" <<'PY'
+import re,sys
+n=next(x for x in re.findall(r'<node[^>]*>',open(f'shots/{sys.argv[1]}.xml',encoding='utf8').read()) if re.search(sys.argv[2],x))
+a,b,c,d=map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',n).groups()); print((a+c)//2,(b+d)//2)
+PY
+)
+  adb shell input tap "$X" "$Y"
+}
+# Square metres cleared so far, read from the panel ("1,349 m² revealed").
+area() { grep -oE '[0-9,.]+ (m²|ha) revealed' "shots/$1.xml" | head -1 | sed 's/ .*//; s/,//g'; }
+walk() {
+  python3 - <<'PY'
+import subprocess,time
+t0=time.time()
+while time.time()-t0<900:
+    metres=(time.time()-t0)*1.3
+    subprocess.run(['adb','emu','geo','fix','121.0244',f'{14.5547+metres/111320:.7f}','20'],stdout=subprocess.DEVNULL)
+    time.sleep(1)
+PY
+}
+adb install mistwalk.apk
+adb shell pm grant "$ID" android.permission.ACCESS_FINE_LOCATION
+adb shell pm grant "$ID" android.permission.ACCESS_COARSE_LOCATION
+adb shell pm grant "$ID" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+adb shell settings put secure location_mode 3 || true
+adb shell svc wifi disable; adb shell svc data disable; sleep 3
+if adb shell ping -c1 -W2 8.8.8.8 >/dev/null 2>&1; then echo "RESULT still online"; exit 1; fi
+adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
+adb logcat -c
+adb shell am start -W -n "$ID/.MainActivity"
+look open-offline 'Enable live GPS'; echo "RESULT opens with no network"
+walk & WALKER=$!
+tap open-offline 'Enable live GPS'
+look walking 'revealed · Live'; sleep 15; look walking 'revealed · Live'
+A=$(area walking); echo "RESULT walking with the screen on: $A m2"
+adb shell dumpsys activity services "$ID" | grep -q 'isForeground=true'; echo "RESULT the tracking service is on"
+adb shell input keyevent 223; sleep 2
+adb shell dumpsys power | grep -E 'mWakefulness=' | head -1
+sleep 75
+adb shell dumpsys power | grep -qE 'mWakefulness=(Asleep|Dozing)' || { echo "RESULT the screen did not stay off"; exit 1; }
+adb shell input keyevent 224; sleep 1; adb shell wm dismiss-keyguard || adb shell input keyevent 82; sleep 5
+look screen-back-on 'revealed · Live'
+B=$(area screen-back-on); echo "RESULT after 75 s with the screen off: $B m2"
+# 75 s is about 97 m, or 8 tiles of about 135 m2. Ask for at least 5 new ones.
+python3 -c "import sys; sys.exit(0 if float('$B')-float('$A')>=600 else 1)" || { echo "RESULT the walk was not kept"; exit 1; }
+# Close the app's window the way a phone does; the service goes on alone.
+TASK=$(adb shell am stack list 2>/dev/null | grep "$ID" | grep -oE 'taskId=[0-9]+' | head -1 | cut -d= -f2 || true)
+if [ -n "$TASK" ] && adb shell am stack remove "$TASK" >/dev/null 2>&1; then
+  sleep 25
+  adb shell dumpsys activity services "$ID" | grep -q 'isForeground=true'
+  adb shell am start -W -n "$ID/.MainActivity" >/dev/null
+  look after-swipe 'revealed · Live'; sleep 6; look after-swipe 'revealed · Live'
+  C=$(area after-swipe); echo "RESULT after the app was swiped away: $C m2"
+  python3 -c "import sys; sys.exit(0 if float('$C')-float('$B')>=200 else 1)" || { echo "RESULT the swiped-away part was not kept"; exit 1; }
+else echo "RESULT swipe test not available here"; fi
+adb logcat -d > shots/run.log
+! grep -E "FATAL EXCEPTION" shots/run.log
+adb install -r next.apk
+adb shell dumpsys package "$ID" | grep versionCode=999999
+adb shell am start -W -n "$ID/.MainActivity" >/dev/null
+look after-update 'revealed'
+D=$(area after-update); echo "RESULT after the update: $D m2"
+python3 -c "import sys; sys.exit(0 if float('$D')>=float('$B') else 1)" || { echo "RESULT the update lost tiles"; exit 1; }

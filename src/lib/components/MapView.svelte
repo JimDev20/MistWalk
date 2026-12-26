@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { app } from '#lib/mistwalk.svelte.ts';
+	import { isApk } from '#lib/native.ts';
 
 	let mapElement: HTMLDivElement;
 	let shellElement: HTMLElement;
@@ -25,4 +26,7 @@
 	<div class="map" bind:this={mapElement} aria-label="Fogged exploration map"></div>
 	<div class="map-vignette" aria-hidden="true"></div>
 	<div class="map-horizon" aria-hidden="true"></div>
+	{#if isApk}
+		<div class="map-credit">OpenFreeMap © OpenMapTiles, data from OpenStreetMap</div>
+	{/if}
 </main>
