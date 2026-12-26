@@ -1578,6 +1578,7 @@ svg {
 	position: relative;
 	pointer-events: auto;
 	width: min(640px, 96vw);
+	max-height: 88vh;
 	max-height: min(88vh, 900px);
 	display: flex;
 	flex-direction: column;
@@ -4789,6 +4790,7 @@ html[data-contrast='high'] .member-card {
 html,
 body {
 	height: 100%;
+	height: 100vh;
 	height: 100dvh;
 }
 
@@ -4976,6 +4978,8 @@ textarea {
 	}
 
 	.hud.is-open {
+		max-height: 82vh;
+		max-height: min(82vh, 680px);
 		max-height: min(82dvh, 680px);
 	}
 
@@ -4999,6 +5003,8 @@ textarea {
 
 	.hud.is-open .hud-sheet {
 		display: block;
+		max-height: calc(82vh - 62px);
+		max-height: calc(min(82vh, 680px) - 62px);
 		max-height: calc(min(82dvh, 680px) - 62px);
 		padding: 12px 15px calc(14px + var(--safe-bottom));
 		overflow-y: auto;
@@ -5137,10 +5143,12 @@ textarea {
 	}
 
 	.onboarding {
+		height: 100vh;
 		height: 100dvh;
 	}
 
 	.onboarding-inner {
+		min-height: calc(100vh - 52px);
 		min-height: calc(100dvh - 52px);
 		align-items: start;
 		padding: calc(64px + var(--safe-top)) calc(20px + var(--safe-right))
@@ -5249,6 +5257,7 @@ textarea {
 	.modal-card {
 		width: 100%;
 		max-width: 100%;
+		max-height: calc(100vh - var(--safe-top) - 8px);
 		max-height: calc(100dvh - var(--safe-top) - 8px);
 		margin: 0;
 		border-bottom: 0;
@@ -5291,6 +5300,7 @@ textarea {
 
 	.journey-modal {
 		width: 100%;
+		max-height: calc(100vh - var(--safe-top) - 8px);
 		max-height: calc(100dvh - var(--safe-top) - 8px);
 	}
 
@@ -5396,6 +5406,7 @@ textarea {
 		bottom: auto;
 		left: calc(10px + var(--safe-left));
 		width: min(320px, 46vw);
+		max-height: calc(100vh - 72px - var(--safe-top) - var(--safe-bottom));
 		max-height: calc(100dvh - 72px - var(--safe-top) - var(--safe-bottom));
 		padding: 14px;
 		overflow-y: auto;
@@ -5554,6 +5565,7 @@ textarea {
 	}
 
 	.modal-card {
+		max-height: calc(100vh - 16px - var(--safe-top) - var(--safe-bottom));
 		max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom));
 	}
 

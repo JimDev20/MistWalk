@@ -148,7 +148,12 @@ def main():
         raise SystemExit('RESULT the suggested name is missing')
     t0 = time.time()
     tap(n)
-    wait('Delete Area 1', 240)
+    # The list of what is on the screen can be out of date; a small scroll refreshes it.
+    while not find('Delete Area 1'):
+        if time.time() - t0 > 200:
+            raise SystemExit('RESULT the area was not saved')
+        shell('input swipe 160 470 160 430 300')
+        shell('input swipe 160 430 160 470 300')
     say(f'area saved in {time.time() - t0:.0f} s')
     shot('area-saved')
 
@@ -188,7 +193,7 @@ def main():
     shot('map-offline')
     say('restarted without internet, see map-offline.png')
     log = sh('logcat', '-d')
-    if re.search(r'FATAL EXCEPTION|ANR in ' + re.escape(ID), log):
+    if re.search(r'(AndroidRuntime: Process: |ANR in )' + re.escape(ID), log):
         raise SystemExit('RESULT the app crashed')
     say('no crashes')
 

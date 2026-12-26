@@ -19,8 +19,12 @@ report() {
 trap report EXIT
 # look NAME PATTERN: waits until the screen shows the text.
 look() {
-  for _ in $(seq 20); do
-    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml "shots/$1.xml" >/dev/null 2>&1 || true
+  for _ in $(seq 30); do
+    # Android's dump tool itself sometimes crashes on a web page; its compressed form then still works.
+    adb shell rm -f /sdcard/ui.xml
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    adb shell ls /sdcard/ui.xml >/dev/null 2>&1 || adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/ui.xml "shots/$1.xml" >/dev/null 2>&1 || true
     if grep -qiE "$2" "shots/$1.xml" 2>/dev/null; then adb exec-out screencap -p > "shots/$1.png"; return 0; fi
     sleep 2
   done
@@ -92,7 +96,7 @@ if [ -n "$TASK" ] && adb shell am stack remove "$TASK" >/dev/null 2>&1; then
   python3 -c "import sys; sys.exit(0 if float('$C')-float('$B')>=2 else 1)" || { echo "RESULT the swiped-away part was not kept"; exit 1; }
 else echo "RESULT swipe test not available here"; fi
 adb logcat -d > shots/run.log
-! grep -E "FATAL EXCEPTION" shots/run.log
+if grep -E "AndroidRuntime: Process: $ID|ANR in $ID" shots/run.log; then echo "RESULT the app crashed"; exit 1; fi
 adb install -r next.apk
 adb shell dumpsys package "$ID" | grep versionCode=999999
 adb shell am start -W -n "$ID/.MainActivity" >/dev/null
