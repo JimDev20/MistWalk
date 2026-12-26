@@ -115,6 +115,18 @@ async function open(size = { width: 390, height: 844 }, setup = {}) {
 		const h = new URL(r.url()).host;
 		if (h && !h.startsWith('localhost')) page.outside.add(h);
 	});
+	if (setup.old)
+		await page.addInitScript(() => {
+			delete Object.hasOwn;
+			delete Array.prototype.at;
+			delete String.prototype.at;
+			delete Object.getPrototypeOf(Int8Array.prototype).at;
+			delete String.prototype.replaceAll;
+			delete Promise.allSettled;
+			delete Promise.withResolvers;
+			delete Element.prototype.replaceChildren;
+			delete globalThis.structuredClone;
+		});
 	await page.addInitScript(phone);
 	if (setup.offline) await page.route('https://**', (r) => r.abort());
 	await page.goto(URL_);
@@ -407,6 +419,18 @@ const groups = {
 			{ result, cells }
 		);
 		check('files: no script errors', !page.problems.length, page.problems);
+		await page.context().close();
+	},
+	async old() {
+		const page = await open(undefined, { old: true });
+		await start(page);
+		await page.evaluate((t) => phone.walk(40, t), Date.now() - 100_000);
+		check('old: walking works', await until(page, () => globalThis.__mistwalk.state().cells > 5));
+		check(
+			'old: streets are drawn',
+			await until(page, () => globalThis.__mistwalk.app.map.map?.queryRenderedFeatures().length > 5)
+		);
+		check('old: no script errors', !page.problems.length, page.problems);
 		await page.context().close();
 	},
 	async layout() {

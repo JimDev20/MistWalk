@@ -25,8 +25,8 @@
 	--display: 'Bahnschrift', 'DIN Alternate', 'Arial Narrow', 'Segoe UI', sans-serif;
 	--body: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
 	--mono: 'Cascadia Mono', 'SFMono-Regular', 'Consolas', monospace;
-	--safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
-	--safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+	--safe-top: env(safe-area-inset-top, 0px);
+	--safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 * {
@@ -4782,8 +4782,8 @@ html[data-contrast='high'] .member-card {
 }
 
 :root {
-	--safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
-	--safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
+	--safe-left: env(safe-area-inset-left, 0px);
+	--safe-right: env(safe-area-inset-right, 0px);
 }
 
 html,
@@ -6134,5 +6134,15 @@ textarea {
 	.journey-badge-total {
 		flex-wrap: wrap;
 		white-space: normal;
+	}
+}
+
+/* Capacitor supplies these when the WebView does not know the screen edges itself. */
+@supports (top: max(1px, 2px)) {
+	:root {
+		--safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+		--safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+		--safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
+		--safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
 	}
 }
