@@ -13,6 +13,8 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Capacitor paints this behind the clock and the navigation bar. -->
+        <item name="android:windowBackground">@color/screen_edge</item>
     </style>
 
 

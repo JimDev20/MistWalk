@@ -35,8 +35,8 @@ PY
 )
   adb shell input tap "$X" "$Y"
 }
-# Square metres cleared so far, read from the panel ("1,349 m² revealed").
-area() { grep -oE '[0-9,.]+ (m²|ha) revealed' "shots/$1.xml" | head -1 | sed 's/ .*//; s/,//g'; }
+# Tiles cleared so far, read from the window title ("MistWalk: 13 tiles revealed"). Every Android version reports it.
+tiles() { grep -oE 'MistWalk: [0-9,]+ tiles revealed' "shots/$1.xml" | head -1 | tr -cd '0-9'; }
 walk() {
   python3 - <<'PY'
 import subprocess,time
@@ -60,33 +60,33 @@ adb shell am start -W -n "$ID/.MainActivity"
 look open-offline 'Enable live GPS'; echo "RESULT opens with no network"
 walk & WALKER=$!
 tap open-offline 'Enable live GPS'
-look walking 'revealed · Live'; sleep 15; look walking 'revealed · Live'
-A=$(area walking); echo "RESULT walking with the screen on: $A m2"
+look walking '[0-9] tiles revealed'; sleep 15; look walking '[0-9] tiles revealed'
+A=$(tiles walking); echo "RESULT walking with the screen on: $A tiles"
 adb shell dumpsys activity services "$ID" | grep -q 'isForeground=true'; echo "RESULT the tracking service is on"
 adb shell input keyevent 223; sleep 2
 adb shell dumpsys power | grep -E 'mWakefulness=' | head -1
 sleep 75
 adb shell dumpsys power | grep -qE 'mWakefulness=(Asleep|Dozing)' || { echo "RESULT the screen did not stay off"; exit 1; }
 adb shell input keyevent 224; sleep 1; adb shell wm dismiss-keyguard || adb shell input keyevent 82; sleep 5
-look screen-back-on 'revealed · Live'
-B=$(area screen-back-on); echo "RESULT after 75 s with the screen off: $B m2"
-# 75 s is about 97 m, or 8 tiles of about 135 m2. Ask for at least 5 new ones.
-python3 -c "import sys; sys.exit(0 if float('$B')-float('$A')>=600 else 1)" || { echo "RESULT the walk was not kept"; exit 1; }
+look screen-back-on '[0-9] tiles revealed'
+B=$(tiles screen-back-on); echo "RESULT after 75 s with the screen off: $B tiles"
+# 75 s is about 97 m, or 8 tiles. Ask for at least 5 new ones.
+python3 -c "import sys; sys.exit(0 if float('$B')-float('$A')>=5 else 1)" || { echo "RESULT the walk was not kept"; exit 1; }
 # Close the app's window the way a phone does; the service goes on alone.
 TASK=$(adb shell am stack list 2>/dev/null | grep "$ID" | grep -oE 'taskId=[0-9]+' | head -1 | cut -d= -f2 || true)
 if [ -n "$TASK" ] && adb shell am stack remove "$TASK" >/dev/null 2>&1; then
   sleep 25
   adb shell dumpsys activity services "$ID" | grep -q 'isForeground=true'
   adb shell am start -W -n "$ID/.MainActivity" >/dev/null
-  look after-swipe 'revealed · Live'; sleep 6; look after-swipe 'revealed · Live'
-  C=$(area after-swipe); echo "RESULT after the app was swiped away: $C m2"
-  python3 -c "import sys; sys.exit(0 if float('$C')-float('$B')>=200 else 1)" || { echo "RESULT the swiped-away part was not kept"; exit 1; }
+  look after-swipe '[0-9] tiles revealed'; sleep 6; look after-swipe '[0-9] tiles revealed'
+  C=$(tiles after-swipe); echo "RESULT after the app was swiped away: $C tiles"
+  python3 -c "import sys; sys.exit(0 if float('$C')-float('$B')>=2 else 1)" || { echo "RESULT the swiped-away part was not kept"; exit 1; }
 else echo "RESULT swipe test not available here"; fi
 adb logcat -d > shots/run.log
 ! grep -E "FATAL EXCEPTION" shots/run.log
 adb install -r next.apk
 adb shell dumpsys package "$ID" | grep versionCode=999999
 adb shell am start -W -n "$ID/.MainActivity" >/dev/null
-look after-update 'revealed'
-D=$(area after-update); echo "RESULT after the update: $D m2"
+look after-update '[0-9] tiles revealed'
+D=$(tiles after-update); echo "RESULT after the update: $D tiles"
 python3 -c "import sys; sys.exit(0 if float('$D')>=float('$B') else 1)" || { echo "RESULT the update lost tiles"; exit 1; }

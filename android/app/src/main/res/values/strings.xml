@@ -1,5 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <color name="screen_edge">#070707</color>
     <string name="app_name">MistWalk</string>
     <string name="title_activity_main">MistWalk</string>
     <string name="package_name">io.github.jimdev20.mistwalk</string>
