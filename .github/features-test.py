@@ -73,10 +73,15 @@ def tap(node):
 
 def scroll_to(pattern):
     """Swipes up inside an open window until the button is really on the screen."""
-    for _ in range(14):
+    for _ in range(24):
         n = find(pattern, visible=True)
         if n:
-            return n
+            # The list may still be sliding. Only trust a button that stays where it is.
+            time.sleep(0.7)
+            again = find(pattern, visible=True)
+            if again and box(again) == box(n):
+                return again
+            continue
         shell('input swipe 160 470 160 270 500')
         time.sleep(1)
     raise SystemExit(f'RESULT "{pattern}" could not be scrolled to')
