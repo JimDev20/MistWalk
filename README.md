@@ -23,8 +23,8 @@ Needs Android 8 or newer. No account, no server, no ads, no analytics.
 
 ### Get the APK
 
-1. On GitHub, open **Actions > Android APK**, pick the newest run with a green tick, and download **mistwalk-apk** under **Artifacts**. You need to be signed in to GitHub, and GitHub deletes these files after a while.
-2. Unzip it, copy `mistwalk.apk` to your phone and open it. If the phone asks, allow installing unknown apps.
+1. On your phone, download [mistwalk.apk](https://github.com/JimDev20/MistWalk/releases/latest/download/mistwalk.apk). All versions are under [Releases](https://github.com/JimDev20/MistWalk/releases).
+2. Open it. If the phone asks, allow installing unknown apps.
 3. Newer versions install over the old one and keep your tiles.
 
 ### Use it
